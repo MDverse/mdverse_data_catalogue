@@ -311,7 +311,6 @@ def scrape_europe_pmc(
     existing_df: pd.DataFrame,
     existing_dois: set[str],
     output_path: Path,
-    pending_batch: list[PublicationMetadata],
     *,
     batch_size: int,
     nb_test: int | None,
@@ -327,9 +326,6 @@ def scrape_europe_pmc(
         DOIs already saved, used to skip duplicates. Updated in place.
     output_path : Path
         Parquet file where batches are saved.
-    pending_batch : list[PublicationMetadata]
-        Papers scraped but not saved yet. They are written to the parquet
-        file once the batch reaches `batch_size`.
     batch_size : int
         Number of papers to collect before saving them.
     nb_test : int | None
@@ -344,6 +340,9 @@ def scrape_europe_pmc(
         must save them), and number of papers scraped.
     """
     pmc_count = 0
+    # Papers scraped but not saved yet, written once the batch is full.
+    # It contains validated PublicationMetadata instances.
+    pending_batch = []
     # Walk through the endless results generator and parse items individually.
     for page_results in paginate_europe_pmc(max_results=None, logger=logger):
         for raw_item in page_results:
@@ -420,7 +419,6 @@ def main(
     )
     # Create HTTPX client.
     client = create_httpx_client()
-    pending_batch = []
     total_scraped = 0
     # Check connection to Europe PMC API and run the scraper.
     if is_connection_to_server_working(client, EUROPE_PMC_PING_URL, logger=logger):
@@ -431,7 +429,6 @@ def main(
             existing_df,
             existing_dois,
             scraper.publications_parquet_file_path,
-            pending_batch,
             batch_size=batch_size,
             nb_test=nb_test,
             logger=logger,
@@ -444,7 +441,7 @@ def main(
         logger.warning(
             f"[{scraper.data_source_name}] No new papers scraped. "
             f"All fetched are already in {scraper.publications_parquet_file_path.name} "
-            f"({existing_counts.get(scraper.data_source_xname, 0)} existing)."
+            f"({existing_counts.get(scraper.data_source_name, 0)} existing)."
         )
     total_scraped += scraped_count
     # Final batch save if any pending papers remain.
