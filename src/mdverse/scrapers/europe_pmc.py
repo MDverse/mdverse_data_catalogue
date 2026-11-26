@@ -319,10 +319,29 @@ def scrape_europe_pmc(
 ) -> tuple[pd.DataFrame, list[PublicationMetadata], int]:
     """Iterate over Europe PMC stream pages and save papers in batches.
 
+    Parameters
+    ----------
+    existing_df : pd.DataFrame
+        Publications already saved in the parquet file.
+    existing_dois : set[str]
+        DOIs already saved, used to skip duplicates. Updated in place.
+    output_path : Path
+        Parquet file where batches are saved.
+    pending_batch : list[PublicationMetadata]
+        Papers scraped but not saved yet. They are written to the parquet
+        file once the batch reaches `batch_size`.
+    batch_size : int
+        Number of papers to collect before saving them.
+    nb_test : int | None
+        Maximum number of papers to scrape (debug mode). None means no limit.
+    logger : loguru.Logger
+        Logger instance.
+
     Returns
     -------
     tuple[pd.DataFrame, list[PublicationMetadata], int]:
-        Updated dataframe, pending batch, scraped count.
+        Updated dataframe, papers still waiting to be saved (the caller
+        must save them), and number of papers scraped.
     """
     pmc_count = 0
     # Walk through the endless results generator and parse items individually.
