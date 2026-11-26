@@ -34,25 +34,11 @@ EUROPE_PMC_SEARCH_URL = "https://www.ebi.ac.uk/europepmc/webservices/rest/search
 # - OPEN_ACCESS:y: restricts retrieval to open-access articles
 # - NOT: removes reviews, editorials, errata, and corrections
 EUROPE_PMC_SEARCH_QUERY = (
-    "("
-    "("
-    "TITLE_ABS:("
-    '("molecular dynamics" OR "MD")'
-    ") "
-    "OR "
-    "METHODS:("
-    '("molecular dynamics" OR "MD") AND '
-    "(simulation* OR trajector*)"
-    ")"
-    ") "
-    "AND OPEN_ACCESS:y "
-    "AND IN_PMC:y "
+    '(TITLE_ABS:("molecular dynamics" OR "MD") '
+    'OR METHODS:(("molecular dynamics" OR "MD") AND (simulation* OR trajector*))) '
+    "AND OPEN_ACCESS:y AND IN_PMC:y "
     "AND NOT TITLE:review* "
-    'AND NOT PUB_TYPE:"Review" '
-    'AND NOT PUB_TYPE:"review-article" '
-    'AND NOT PUB_TYPE:"Editorial" '
-    'AND NOT PUB_TYPE:"Erratum"'
-    ")"
+    'AND NOT PUB_TYPE:("Review" OR "review-article" OR "Editorial" OR "Erratum")'
 )
 
 
