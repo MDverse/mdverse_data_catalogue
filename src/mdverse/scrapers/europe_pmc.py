@@ -96,32 +96,29 @@ def parse_authors(authors_data: list[dict]) -> list[Person]:
     -------
         list[Person]: Validated Person models.
     """
-    parsed_authors = [
-        Person(
-            first_name=author.get("firstName"),
-            last_name=author.get("lastName"),
-            full_name=author.get("fullName"),
-            orcid=next(
-                (
-                    auth_id.get("value")
-                    for auth_id in [author.get("authorId") or {}]
-                    if auth_id.get("type") == "ORCID"
-                ),
-                None,
-            ),
-            affiliation=next(
-                (
-                    auth_aff.get("affiliation")
-                    for auth_aff in author.get("authorAffiliationDetailsList", {}).get(
-                        "authorAffiliation", []
-                    )
-                    or []
-                ),
-                None,
-            ),
+    parsed_authors = []
+    for author in authors_data:
+        # Keep the author identifier only when it is an ORCID.
+        orcid = None
+        author_id = author.get("authorId") or {}
+        if author_id.get("type") == "ORCID":
+            orcid = author_id.get("value")
+        # Keep the first affiliation listed for the author, if any.
+        affiliation = None
+        affiliation_details = author.get("authorAffiliationDetailsList") or {}
+        affiliations = affiliation_details.get("authorAffiliation") or []
+        if affiliations:
+            affiliation = affiliations[0].get("affiliation")
+        # Create a Person instance with the parsed data.
+        parsed_authors.append(
+            Person(
+                first_name=author.get("firstName"),
+                last_name=author.get("lastName"),
+                full_name=author.get("fullName"),
+                orcid=orcid,
+                affiliation=affiliation,
+            )
         )
-        for author in authors_data
-    ]
     return parsed_authors
 
 
@@ -157,7 +154,8 @@ def paginate_europe_pmc(
     """
     # Initialize cursor and total count for pagination.
     # "*" is the initial cursor mark for the first page.
-    cursor, total = "*", 0
+    cursor = "*"
+    total = 0
     # Execute paginated requests continuously until the cursor signifies the last page.
     while True:
         response = make_http_get_request_with_retries(
@@ -177,17 +175,21 @@ def paginate_europe_pmc(
         data = response.json()
         results = data.get("resultList", {}).get("result", [])
         if not results:
+            logger.warning("No results returned from Europe PMC API.")
             break
         yield results
         # Update counters and evaluate the breaking condition for maximum limits.
         total += len(results)
         next_cursor = data.get("nextCursorMark")
         if (max_results and total >= max_results) or (next_cursor == cursor):
+            logger.warning(
+                f"Reached max results or last page: {total} records processed."
+            )
             break
         cursor = next_cursor
 
 
-def fetch_pmc_xml(
+def fetch_full_text_article_xml(
     pmcid: str,
     logger: "loguru.Logger" = loguru.logger,
 ) -> str | None:
@@ -265,7 +267,7 @@ def parse_pmc_record(
         raw_item.get("authorList", {}).get("author", []) or []
     )
     # Fetch and parse the full-text XML.
-    xml_content = fetch_pmc_xml(pmcid, logger)
+    xml_content = fetch_full_text_article_xml(pmcid, logger)
     # Filter out empty or null keywords from the raw list.
     raw_keywords = raw_item.get("keywordList", {}).get("keyword", [])
     clean_keywords = list(filter(None, raw_keywords))
