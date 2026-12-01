@@ -199,9 +199,7 @@ When reviewing code, focus on:
 
 ### Code quality
 
-- Functions should be focused and appropriately sized.
-- Use clear, descriptive naming conventions.
-- Ensure proper error handling throughout.
+- Check that the code follows the development rules and code style above.
 - Check that scraped metadata goes through the Pydantic models.
 
 ### Review style
@@ -213,4 +211,4 @@ When reviewing code, focus on:
 
 Always prioritize security vulnerabilities and performance issues that could impact users.
 
-Always suggest changes to improve readability.
+Suggest readability improvements where they would make the code clearer.
