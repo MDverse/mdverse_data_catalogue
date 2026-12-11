@@ -145,6 +145,7 @@ def scrap_zip_content(
         zip_content = get_zip_file_content_from_http_request(
             zip_file.file_url_in_repository, logger=logger
         )
+        logger.info(f"Found {len(zip_content)} files in the zip archive.")
         for file_item in zip_content:
             files_in_zip_lst.append(
                 {
