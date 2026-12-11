@@ -1,6 +1,7 @@
 """Tests for the network module."""
 
 import json
+import zipfile
 
 import httpx
 import pytest
@@ -100,11 +101,44 @@ def test_get_html_page_with_selenium_bad_url(capsys) -> None:
     ],
 )
 @pytest.mark.network
-def test_retrieve_file_size_from_http_head_request(file_url, expected_size) -> None:
-    """Test the retrieve_file_size_from_http_head_request function."""
+def test_get_file_size_from_http_head_request(file_url, expected_size) -> None:
+    """Test the get_file_size_from_http_head_request function."""
     with httpx.Client() as client:
-        file_size = network.retrieve_file_size_from_http_head_request(
+        file_size = network.get_file_size_from_http_head_request(
             client=client,
             url=file_url,
         )
     assert file_size == expected_size
+
+
+@pytest.mark.parametrize(
+    ("url", "expected_number_of_files"),
+    [
+        ("https://zenodo.org/api/records/4444751/files/code.zip/content", 43),
+        # Zip file with too many files for the Zenodo preview (166 MB).
+        ("https://zenodo.org/api/records/21844690/files/OCEAN.zip/content", 23_788),
+    ],
+)
+@pytest.mark.network
+def test_get_zip_file_content_from_http_request(
+    tmp_path, url, expected_number_of_files
+) -> None:
+    """Compare remote zip listing with the content of the downloaded zip file."""
+    # Download the whole zip file.
+    zip_path = tmp_path / "archive.zip"
+    with httpx.stream("GET", url, follow_redirects=True, timeout=600) as response:
+        response.raise_for_status()
+        with zip_path.open("wb") as zip_out:
+            for chunk in response.iter_bytes():
+                zip_out.write(chunk)
+    # List files (not directories) from the local zip file.
+    with zipfile.ZipFile(zip_path) as zip_file:
+        expected_content = [
+            {"file_name": item.filename, "file_size": item.file_size}
+            for item in zip_file.infolist()
+            if not item.is_dir()
+        ]
+    # List files from the remote zip file with HTTP range requests.
+    remote_content = network.get_zip_file_content_from_http_request(url)
+    assert len(expected_content) == expected_number_of_files
+    assert remote_content == expected_content
