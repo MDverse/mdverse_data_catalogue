@@ -102,18 +102,21 @@ Some dataset cannot be found with keywords. For instance:
 
 #### Accessing zip file content
 
-Zip file content can be accessed through a preview page provided by Zenodo.
+The Zenodo API does not provide any endpoint to list the content of zip files.
 
-The URL for zip file content preview is: <https://zenodo.org/record/{dataset_id}/preview/{zip_file_name}>
+The scraper reads the content of each zip file with HTTP range requests
+on the file download URL, without downloading
+the whole archive. This is done with the `get_zip_file_content_from_http_request()`
+function from `src/mdverse/scrapers/network.py`.
 
-For dataset [All-atom molecular dynamics simulations of SARS-CoV-2 envelope protein E](https://zenodo.org/record/4743386) ([view in API](https://zenodo.org/api/records/4743386))
+Example of file download URL: <https://zenodo.org/api/records/4444751/files/code.zip/content>
 
-- preview for [NoPTM-2_Mix_CHARMM36m_0.1x3mks.zip](https://zenodo.org/record/4743386/preview/NoPTM-2_Mix_CHARMM36m_0.1x3mks.zip)
-- preview for [NoPTM-4_POPC_CHARMM36m_0.1x3mks.zip](https://zenodo.org/record/4743386/preview/NoPTM-4_POPC_CHARMM36m_0.1x3mks.zip)
+Zenodo also provides a preview page for zip files
+(<https://zenodo.org/records/{dataset_id}/preview/{zip_file_name}>),
+but this preview is limited to the first 1000 files
+and fails for some archives. It is not used anymore.
 
-Note that the preview is available for the first 1000 files only.
-
-File name and file size are the only metadata available from the preview.
+File name and file size are the only metadata retrieved from zip files.
 
 #### Zip files with tree-like structure
 
@@ -125,10 +128,3 @@ Examples:
 - For the dataset "[2DUV Machine Learning Protocol Code](https://zenodo.org/record/4444751/)": preview of the file [`code.zip`](https://zenodo.org/record/4444751/preview/code.zip).
 
 These complex zip files are handled by the current implementation of the Zenodo scraper.
-
-#### Issues with zip file content
-
-Sometimes, zip file contents are not accessible.
-
-For the dataset "[G-Protein Coupled Receptor-Ligand...](https://zenodo.org/record/5151217)":
-preview of the file [`Example_b2AR-alprenolol.zip`](https://zenodo.org/record/5151217/preview/Example_b2AR-alprenolol.zip) is not available, probably because the file is too large (5.4 GB).

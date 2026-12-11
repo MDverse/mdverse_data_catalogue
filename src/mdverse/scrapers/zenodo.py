@@ -3,12 +3,11 @@
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 import click
 import loguru
-import pandas as pd
-from bs4 import BeautifulSoup
 from dotenv import load_dotenv
 
 from mdverse.core.logger import create_logger
@@ -22,6 +21,7 @@ from mdverse.models.utils import (
     normalize_files_metadata,
 )
 
+from .network import get_zip_file_content_from_http_request
 from .toolbox import (
     clean_text,
     find_remove_false_positive_datasets,
@@ -76,155 +76,6 @@ def get_rate_limit_info(
         logger.info(f"Header retry-after: {response.headers.get('retry-after', None)}")
 
 
-def get_files_structure_from_zip(ul):
-    """Get files structure from zip file preview.
-
-    Recursion based on:
-    https://stackoverflow.com/questions/17850121/parsing-nested-html-list-with-beautifulsoup
-
-    Example:
-    https://zenodo.org/records/7756756/preview/Glycerol020.zip
-
-    <ul class="tree list-unstyled">
-      <li>
-        <div class="ui equal width grid">
-          <div class="row">
-          <i class="folder icon"></i> <a href="#tree_item0">Glycerol020 </a>
-        </div>
-      </div><ul id="tree_item0">
-      <li>
-        <div class="ui equal width grid">
-          <div class="row">
-          <i class="folder icon"></i> <a href="#tree_item3">Em2 </a>
-        </div>
-      </div><ul id="tree_item3">
-      <li>
-        <div class="ui equal width grid">
-          <div class="row">
-          <i class="folder icon"></i> <a href="#tree_item15">Flow </a>
-        </div>
-      </div><ul id="tree_item15">
-      <li>
-        <div class="ui equal width grid">
-        <div class="row">
-          <div class="no-padding left floated column">
-            <span><i class="file outline icon"></i></i> flow_00001.dat</span>
-          </div>
-          <div class="no-padding right aligned column">4.6 kB</div>
-        </div>
-      </div>
-      </li>
-      <li>
-        <div class="ui equal width grid">
-        <div class="row">
-          <div class="no-padding left floated column">
-            <span><i class="file outline icon"></i></i> flow_00003.dat</span>
-          </div>
-          <div class="no-padding right aligned column">4.6 kB</div>
-        </div>
-      </div>
-      </li>
-
-    Parameters
-    ----------
-    ul : bs4.element
-        HTML table containing the files structure.
-
-    Returns
-    -------
-    dict
-        Nested dictionary with files structure.
-    """
-    structure = {}
-    for li in ul.find_all("li", recursive=False):
-        # Extract folrder or file name.
-        key = next(li.stripped_strings)
-        ul = li.find("ul")
-        if ul:
-            structure[key] = get_files_structure_from_zip(ul)
-        # Extract file size.
-        elif li.find("div", attrs={"class": "no-padding right aligned column"}):
-            structure[key] = li.find(
-                "div", attrs={"class": "no-padding right aligned column"}
-            ).text
-        else:
-            structure[key] = None
-    return structure
-
-
-def extract_data_from_zip_file(url, logger: "loguru.Logger" = loguru.logger):
-    """Extract data from zip file preview.
-
-    Examples of zip file previews:
-    - https://zenodo.org/records/4444751/preview/code.zip
-    - https://zenodo.org/records/16412906/preview/DPPS200_HN45_0.25M-NaCl_TIP3P_353.15K_prod.zip
-
-    Examples of zip file previews that does not work:
-    - https://zenodo.org/records/21844690/preview/OCEAN.zip
-    "Too many files inside the ZIP file."
-    - https://zenodo.org/records/10277884/preview/ba2_sah.zip
-    "File is not a ZIP file"
-
-    url : str
-        URL of zip file preview
-
-    Returns
-    -------
-    list
-        List of dictionaries with data extracted from zip preview.
-    """
-    file_lst = []
-    response = make_http_get_request_with_retries(
-        url, delay_before_request=2, timeout=30, max_attempts=5
-    )
-    if response is None:
-        return file_lst
-    if "Zipfile is not previewable" in response.text:
-        logger.warning(f"No preview available for: {url}")
-        logger.warning("Archive is not previewable.")
-        logger.warning("Skipping zip file.")
-        return file_lst
-    if "Too many files inside the ZIP file" in response.text:
-        logger.warning(f"No preview available for: {url}")
-        logger.warning("Archive contains too many files.")
-        logger.warning("Skipping zip file.")
-        return file_lst
-    if "File is not a ZIP file" in response.text:
-        logger.warning(f"No preview available for: {url}")
-        logger.warning("Archive is not a zip file.")
-        logger.warning("Skipping zip file.")
-        return file_lst
-    # Scrap HTML content.
-    soup = BeautifulSoup(response.content, "html5lib")
-    table = soup.find("ul", attrs={"class": "tree list-unstyled"})
-    if not table:
-        logger.warning(f"No preview available for: {url}")
-        logger.warning("Archive structure not found.")
-        logger.warning("Skipping zip file.")
-        return file_lst
-    files_structure = get_files_structure_from_zip(table)
-    # Convert nested dictionary files structure to a flat dictionary.
-    df = pd.json_normalize(files_structure, sep="/")
-    # Handle case with zip file with no files.
-    # For instance:
-    # https://zenodo.org/records/15878278/preview/data_naresh.zip
-    try:
-        files_dict = df.to_dict(orient="records")[0]
-    except IndexError:
-        return file_lst
-    # Normalize file size.
-    for path, size in files_dict.items():
-        if size:
-            file_lst.append(
-                {
-                    "file_name": path,
-                    "file_size_in_bytes": size,
-                }
-            )
-    logger.success(f"Found {len(file_lst)} files.")
-    return file_lst
-
-
 def is_zenodo_connection_working(
     token: str, logger: "loguru.Logger" = loguru.logger
 ) -> bool:
@@ -267,16 +118,16 @@ def scrap_zip_content(
 ) -> list[dict]:
     """Scrap information from files contained in zip archives.
 
-    Zenodo provides a preview only for the first 1000 files within a zip file.
-    See:
-    https://github.com/inveniosoftware/invenio-previewer/blob/
-    8ecdd4299b80a83d39679859fcedae47d68b012c/invenio_previewer/
-    extensions/zip.py#L28
+    The Zenodo API does not provide any endpoint to list the content of zip files.
+    We read the content of each zip file on the file download URL,
+    without downloading the whole archive.
 
-    Arguments
-    ---------
+    Parameters
+    ----------
     files_metadata: list[FileMetadata]
         List of files metadata.
+    logger : loguru.Logger, optional
+        Logger for logging messages.
 
     Returns
     -------
@@ -287,27 +138,25 @@ def scrap_zip_content(
     # Select zip files only.
     zip_files = [f_meta for f_meta in files_metadata if f_meta.file_type == "zip"]
     logger.info(f"Number of zip files to scrap content from: {len(zip_files)}")
-    # The Zenodo API does not provide any endpoint to get the content of zip files.
-    # We use direct GET requests on the HTML preview of the zip files.
     for zip_counter, zip_file in enumerate(zip_files, start=1):
-        url = (
-            f"https://zenodo.org/records/{zip_file.dataset_id_in_repository}"
-            f"/preview/{zip_file.file_name}"
+        # Wait between requests to avoid hitting Zenodo rate limits.
+        if zip_counter > 1:
+            time.sleep(2)
+        zip_content = get_zip_file_content_from_http_request(
+            zip_file.file_url_in_repository, logger=logger
         )
-        files_tmp = extract_data_from_zip_file(
-            url,
-            logger=logger,
-        )
-        if not files_tmp:
-            continue
-        # Add common extra fields
-        for file_meta in files_tmp:
-            file_meta["dataset_repository_name"] = zip_file.dataset_repository_name
-            file_meta["dataset_id_in_repository"] = zip_file.dataset_id_in_repository
-            file_meta["dataset_url_in_repository"] = zip_file.dataset_url_in_repository
-            file_meta["containing_archive_file_name"] = zip_file.file_name
-            file_meta["file_url_in_repository"] = zip_file.file_url_in_repository
-            files_in_zip_lst.append(file_meta)
+        for file_item in zip_content:
+            files_in_zip_lst.append(
+                {
+                    "dataset_repository_name": zip_file.dataset_repository_name,
+                    "dataset_id_in_repository": zip_file.dataset_id_in_repository,
+                    "dataset_url_in_repository": zip_file.dataset_url_in_repository,
+                    "file_url_in_repository": zip_file.file_url_in_repository,
+                    "containing_archive_file_name": zip_file.file_name,
+                    "file_name": file_item["file_name"],
+                    "file_size_in_bytes": file_item["file_size"],
+                }
+            )
         logger.info(
             "Zenodo zip files scraped: "
             f"{zip_counter}/{len(zip_files)} "
@@ -622,10 +471,7 @@ def main(
         sys.exit(1)
     # Get rate limit information.
     get_rate_limit_info(
-        [
-            "https://zenodo.org/api/records",
-            "https://zenodo.org/records/4444751/preview/code.zip",
-        ],
+        ["https://zenodo.org/api/records"],
         zenodo_token,
         logger=logger,
     )
