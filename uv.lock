@@ -1964,7 +1964,7 @@ requires-dist = [
     { name = "selenium", specifier = ">=4.40.0" },
     { name = "sqlmodel", specifier = ">=0.0.37" },
     { name = "tqdm", specifier = ">=4.67.3" },
-    { name = "unzip-http", specifier = ">=0.7" },
+    { name = "unzip-http", specifier = ">=0.9" },
     { name = "uvicorn", specifier = ">=0.45.0" },
 ]
 
@@ -3703,14 +3703,14 @@ wheels = [
 
 [[package]]
 name = "unzip-http"
-version = "0.7"
+version = "0.9"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/49/60/3e961273c2ba1179a2dcab8ff6e85228f7b9370544f71067c6c55c9a331e/unzip_http-0.7.tar.gz", hash = "sha256:937996fe7c8fa9c43c2464f7d99ed31dce1aed168b77e5b6633ab962ffd23d77", size = 6344, upload-time = "2026-02-20T19:53:33.548Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d1/bc/a192184da5422a1f5d36a2d04fcacd9104baa4577504851ccabbbc1840fd/unzip_http-0.9.tar.gz", hash = "sha256:40a544eff024bb4a7b282ccc32ade78aa2f1c2e74a3daf52bfa674fe1bb403c3", size = 7760, upload-time = "2026-10-29T00:03:22.187Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1a/0e/83f1a2cf133ab323f6ae2e52b86247ba25759ac6f830d20e161d8a3e2f3f/unzip_http-0.7-py3-none-any.whl", hash = "sha256:9b3736e5a641fe09c0fdd107b2d7e2f6e346f8a1c221167f9c1e77c238ffcfe8", size = 7461, upload-time = "2026-02-20T19:53:32.519Z" },
+    { url = "https://files.pythonhosted.org/packages/02/b7/e864f83d7097bb2fff8639716bb0321fee3e565002176f416c3a285c2c98/unzip_http-0.9-py3-none-any.whl", hash = "sha256:4c483080e9d0f3cef10a0505dd91e9cd684de25c6da73b7241a915b02632115a", size = 7688, upload-time = "2026-10-29T00:03:20.902Z" },
 ]
 
 [[package]]

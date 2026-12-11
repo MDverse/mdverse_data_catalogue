@@ -53,8 +53,8 @@ dependencies = [
     "uvicorn>=0.45.0",
     "cachetools>=7.0.6",
     "dateparser>=1.4.0",
-    "unzip-http>=0.7",
     "complexipy>=7.0.1",
+    "unzip-http>=0.9",
 ]
 
 [dependency-groups]
