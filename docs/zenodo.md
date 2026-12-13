@@ -108,6 +108,9 @@ The scraper reads the content of each zip file with HTTP range requests
 on the file download URL, without downloading
 the whole archive. This is done with the `get_zip_file_content_from_http_request()`
 function from `src/mdverse/scrapers/network.py`.
+Each request is attempted up to 5 times on rate limiting (HTTP status 429)
+and server errors (500, 502, 503 and 504). If it still fails, an error is logged
+and the content of the zip file is skipped.
 
 Example of file download URL: <https://zenodo.org/api/records/4444751/files/code.zip/content>
 
