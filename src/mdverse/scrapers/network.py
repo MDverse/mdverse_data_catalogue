@@ -2,6 +2,7 @@
 
 import json
 import time
+from dataclasses import dataclass
 from enum import StrEnum
 from io import BytesIO
 
@@ -19,6 +20,9 @@ from selenium.webdriver.support import expected_conditions as ec
 from selenium.webdriver.support.ui import WebDriverWait
 
 from ..models.date import DATETIME_FORMAT
+
+# HTTP status codes for temporary errors: rate limiting and server errors.
+TEMPORARY_ERROR_STATUS_CODES = {429, 500, 502, 503, 504}
 
 
 class HttpMethod(StrEnum):
@@ -97,6 +101,7 @@ def make_http_request_with_retries(
     timeout: int = 10,
     delay_before_request: float = 1.0,
     max_attempts: int = 3,
+    retry_status_codes: set[int] | None = None,
     logger: "loguru.Logger" = loguru.logger,
 ) -> httpx.Response | None:
     """Make HTTP request with retries on failure.
@@ -124,6 +129,10 @@ def make_http_request_with_retries(
         Timeout for the HTTP request in seconds.
     max_attempts : int
         Maximum number of attempts to make.
+    retry_status_codes : set[int] | None
+        HTTP error status codes that trigger a new attempt.
+        With other error status codes, give up immediately.
+        If None, retry on all HTTP error status codes.
     logger : "loguru.Logger"
         Logger for logging messages.
 
@@ -185,6 +194,12 @@ def make_http_request_with_retries(
             logger.debug(exc.request.headers)
             logger.debug("Response headers:")
             logger.debug(exc.response.headers)
+            if (
+                retry_status_codes is not None
+                and exc.response.status_code not in retry_status_codes
+            ):
+                logger.error("This error is not temporary. Giving up!")
+                return None
         else:
             return response
         if attempt == max_attempts:
@@ -278,6 +293,86 @@ def get_last_modified_date_from_http_head_request(
     return last_modified
 
 
+@dataclass
+class UnzipHttpResponse:
+    """HTTP response with the attributes expected by unzip_http."""
+
+    status: int
+    headers: httpx.Headers
+    data: bytes
+
+
+class UnzipHttpClient:
+    """HTTP client for unzip_http, based on httpx and with retries.
+
+    By default, unzip_http does not check the HTTP status of range requests
+    and parses the body of an error response (e.g. 429 Too Many Requests)
+    as ZIP data. This client replaces the default one (`RemoteZipFile.http`).
+    """
+
+    def __init__(
+        self, client: httpx.Client, logger: "loguru.Logger" = loguru.logger
+    ) -> None:
+        """Initialize the client.
+
+        Parameters
+        ----------
+        client : httpx.Client
+            The HTTPX client to use for making requests.
+        logger : "loguru.Logger"
+            Logger for logging messages.
+        """
+        self.client = client
+        self.logger = logger
+
+    def request(
+        self, method: str, url: str, headers: dict[str, str], **_kwargs: object
+    ) -> UnzipHttpResponse:
+        """Send an HTTP request and retry on temporary errors.
+
+        Parameters
+        ----------
+        method : str
+            The HTTP method to use for the request.
+        url : str
+            The URL to send the request to.
+        headers : dict[str, str]
+            Dictionary of headers to include in the request.
+        **_kwargs : object
+            Other options sent by unzip_http (`preload_content`), ignored.
+
+        Returns
+        -------
+        UnzipHttpResponse
+            The successful HTTP response.
+
+        Raises
+        ------
+        httpx.HTTPError
+            If no successful response was obtained.
+        """
+        response = make_http_request_with_retries(
+            self.client,
+            url,
+            method=HttpMethod(method),
+            # Ask for uncompressed responses, to get the real size of the ZIP file.
+            headers={**headers, "Accept-Encoding": "identity"},
+            timeout=30,
+            delay_before_request=0.2,
+            max_attempts=5,
+            retry_status_codes=TEMPORARY_ERROR_STATUS_CODES,
+            logger=self.logger,
+        )
+        if response is None:
+            msg = f"HTTP {method} request failed"
+            raise httpx.HTTPError(msg)
+        return UnzipHttpResponse(
+            status=response.status_code,
+            headers=response.headers,
+            data=response.content,
+        )
+
+
 def get_zip_file_content_from_http_request(
     url: str, logger: "loguru.Logger" = loguru.logger
 ) -> list:
@@ -299,12 +394,15 @@ def get_zip_file_content_from_http_request(
     logger.info("Retrieving zip file content of:")
     logger.info(url)
     zip_file = unzip_http.RemoteZipFile(url)
-    try:
-        zip_file.namelist()
-    except Exception as e:  # ruff: ignore[blind-except]
-        logger.error(f"Cannot retrieve ZIP file: {e}")
-        return file_list
-    for file_item in zip_file.infoiter():
+    with create_httpx_client() as client:
+        zip_file.http = UnzipHttpClient(client, logger=logger)
+        try:
+            # Each call to infolist() sends new HTTP requests: call it only once.
+            zip_items = zip_file.infolist()
+        except Exception as e:  # ruff: ignore[blind-except]
+            logger.error(f"Cannot retrieve ZIP file: {e}")
+            return file_list
+    for file_item in zip_items:
         # Only consider files, not directories.
         if not file_item.is_dir():
             file_list.append(
