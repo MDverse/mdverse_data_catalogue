@@ -136,18 +136,19 @@ def test_get_zip_file_content_from_http_request(
     """Compare remote zip listing with the content of the downloaded zip file."""
     # Download the whole zip file.
     zip_path = tmp_path / "archive.zip"
-    # Zenodo rejects (403) file downloads with the default User-Agent of httpx.
-    with httpx.stream(
-        "GET",
-        url,
-        headers={"User-Agent": "mdverse"},
-        follow_redirects=True,
-        timeout=600,
-    ) as response:
-        response.raise_for_status()
-        with zip_path.open("wb") as zip_out:
-            for chunk in response.iter_bytes():
-                zip_out.write(chunk)
+    # Retry on temporary errors, as Zenodo sometimes returns 504 Gateway Time-out.
+    with network.create_httpx_client() as client:
+        response = network.make_http_request_with_retries(
+            client,
+            url,
+            # Zenodo rejects (403) file downloads with a browser-like User-Agent.
+            headers={"User-Agent": "mdverse"},
+            timeout=120,
+            max_attempts=5,
+            retry_status_codes=network.TEMPORARY_ERROR_STATUS_CODES,
+        )
+    assert response is not None, f"Cannot download {url}"
+    zip_path.write_bytes(response.content)
     # List files (not directories) from the local zip file.
     with zipfile.ZipFile(zip_path) as zip_file:
         expected_content = [
