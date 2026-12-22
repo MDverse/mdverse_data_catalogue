@@ -2,6 +2,7 @@
 
 from mdverse.scrapers.toolbox import (
     convert_file_size_to_human_readable,
+    remove_duplicates_in_list_of_dicts,
 )
 
 
@@ -56,3 +57,36 @@ class TestConvertFileSizeToHumanReadable:
         assert convert_file_size_to_human_readable(1000**2) == "1.00 MB"  # Exactly 1 MB
         assert convert_file_size_to_human_readable(1000**3) == "1.00 GB"  # Exactly 1 GB
         assert convert_file_size_to_human_readable(1000**4) == "1.00 TB"  # Exactly 1 TB
+
+
+class TestRemoveDuplicatesInListOfDicts:
+    """Tests for remove_duplicates_in_list_of_dicts function."""
+
+    def test_keep_most_recent_duplicate_in_original_order(self):
+        """Test that items differing only by a non-key field are merged."""
+        datasets = [
+            {"dataset_id": "1", "view_number": 10},
+            {"dataset_id": "2", "view_number": 5},
+            {"dataset_id": "1", "view_number": 11},
+        ]
+        assert remove_duplicates_in_list_of_dicts(datasets, ["dataset_id"]) == [
+            {"dataset_id": "1", "view_number": 11},
+            {"dataset_id": "2", "view_number": 5},
+        ]
+
+    def test_multiple_keys(self):
+        """Test that all keys are needed to identify a duplicate."""
+        files = [
+            {"dataset_id": "1", "file_name": "a.gro"},
+            {"dataset_id": "1", "file_name": "b.gro"},
+            {"dataset_id": "2", "file_name": "a.gro"},
+            {"dataset_id": "1", "file_name": "a.gro"},
+        ]
+        assert (
+            remove_duplicates_in_list_of_dicts(files, ["dataset_id", "file_name"])
+            == files[:3]
+        )
+
+    def test_empty_list(self):
+        """Test with an empty list."""
+        assert remove_duplicates_in_list_of_dicts([], ["dataset_id"]) == []

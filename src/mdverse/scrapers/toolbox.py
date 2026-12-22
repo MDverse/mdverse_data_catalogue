@@ -197,24 +197,34 @@ def read_query_file(query_file_path: Path, logger: "loguru.Logger" = loguru.logg
     return file_types, keywords, exclusion_file_patterns, exclusion_path_patterns
 
 
-def remove_duplicates_in_list_of_dicts(input_list: list[dict]) -> list[dict]:
-    """Remove duplicates in a list while preserving the original order.
+def remove_duplicates_in_list_of_dicts(
+    input_list: list[dict], unique_keys: list[str]
+) -> list[dict]:
+    """Remove duplicates in a list of dictionaries.
+
+    Two dictionaries are duplicates if they share the same values for all
+    `unique_keys`. Other fields are ignored, because some of them
+    (like the number of views or downloads) can change between two requests.
+
+    The most recent (last) duplicate is kept, at the position of the first one.
 
     Parameters
     ----------
-    input_list : list
+    input_list : list[dict]
         List with possible duplicate entries.
+    unique_keys : list[str]
+        Dictionary keys that, together, uniquely identify an entry.
 
     Returns
     -------
-    list
+    list[dict]
         List without duplicates.
     """
-    output_list = []
+    unique_items = {}
     for dict_item in input_list:
-        if dict_item not in output_list:
-            output_list.append(dict_item)
-    return output_list
+        identifier = tuple(dict_item[key] for key in unique_keys)
+        unique_items[identifier] = dict_item
+    return list(unique_items.values())
 
 
 def strip_html(input_text: str) -> str:
