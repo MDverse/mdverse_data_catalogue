@@ -122,6 +122,11 @@ def test_get_file_size_from_http_head_request(file_url, expected_size) -> None:
         ("https://zenodo.org/api/records/4444751/files/code.zip/content", 43),
         # Zip file with too many files for the Zenodo preview (166 MB).
         ("https://zenodo.org/api/records/21844690/files/OCEAN.zip/content", 23_788),
+        # Zip file with non-ASCII characters in file names (13 MB).
+        (
+            "https://zenodo.org/api/records/21975692/files/Raw%20data-0817.zip/content",
+            348,
+        ),
     ],
 )
 @pytest.mark.network
