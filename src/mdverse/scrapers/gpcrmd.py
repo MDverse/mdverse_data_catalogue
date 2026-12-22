@@ -247,6 +247,40 @@ def retrieve_metadata_from_html_dataset_page(
     return []
 
 
+def retrieve_optional_text_field(
+    html_content: list[str] | None,
+    field_name: str,
+    dataset_id: str,
+    logger: "loguru.Logger" = loguru.logger,
+) -> str | None:
+    """
+    Retrieve a text field that may be missing from the dataset page.
+
+    Parameters
+    ----------
+    html_content : list[str] | None
+        Lines of text extracted from the dataset page.
+    field_name : str
+        Name of the field to look for.
+    dataset_id : str
+        Identifier of the dataset, used for logging.
+    logger : loguru.Logger
+        Logger for logging messages.
+
+    Returns
+    -------
+    str | None
+        The value of the field, or None if the field is missing or empty.
+    """
+    values = retrieve_metadata_from_html_dataset_page(
+        html_content, field_name, dataset_id, logger=logger
+    )
+    if not values or not values[0]:
+        logger.warning(f"No '{field_name}' field found for dataset `{dataset_id}`.")
+        return None
+    return values[0]
+
+
 def scrape_files_metadata_for_one_dataset(
     client: httpx.Client,
     html_content: list[str] | None,
@@ -369,17 +403,17 @@ def extract_datasets_and_files_metadata(
             datasets_metadata.append(dataset_dict)
             continue
         # Description.
-        dataset_dict["description"] = retrieve_metadata_from_html_dataset_page(
-            html_content=html_content, field_name="Description", dataset_id=dataset_id
-        )[0]
+        dataset_dict["description"] = retrieve_optional_text_field(
+            html_content, "Description", dataset_id, logger=logger
+        )
         # Reference links.
         dataset_dict["external_links"] = retrieve_metadata_from_html_dataset_page(
             html_content=html_content, field_name="doi", dataset_id=dataset_id
         )
         # Author names.
-        raw_authors = retrieve_metadata_from_html_dataset_page(
-            html_content=html_content, field_name="Submitted by", dataset_id=dataset_id
-        )[0]
+        raw_authors = retrieve_optional_text_field(
+            html_content, "Submitted by", dataset_id, logger=logger
+        )
         dataset_dict["authors"] = _parse_authors(raw_authors)
         # Retrieve the files metadata from the html content of the dataset page.
         files_metadata_for_this_dataset = scrape_files_metadata_for_one_dataset(
