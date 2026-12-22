@@ -354,8 +354,14 @@ class RemoteZipFetcher:
             self.client,
             self.url,
             method=method,
-            # Ask for uncompressed responses, to get the real size of the ZIP file.
-            headers={**(headers or {}), "Accept-Encoding": "identity"},
+            headers={
+                **(headers or {}),
+                # Zenodo rejects (403) file downloads with the browser-like
+                # User-Agent of the default client.
+                "User-Agent": "mdverse",
+                # Ask for uncompressed responses, to get the real size of the ZIP file.
+                "Accept-Encoding": "identity",
+            },
             timeout=30,
             delay_before_request=0.2,
             max_attempts=5,
