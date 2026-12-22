@@ -131,7 +131,14 @@ def test_get_zip_file_content_from_http_request(
     """Compare remote zip listing with the content of the downloaded zip file."""
     # Download the whole zip file.
     zip_path = tmp_path / "archive.zip"
-    with httpx.stream("GET", url, follow_redirects=True, timeout=600) as response:
+    # Zenodo rejects (403) file downloads with the default User-Agent of httpx.
+    with httpx.stream(
+        "GET",
+        url,
+        headers={"User-Agent": "mdverse"},
+        follow_redirects=True,
+        timeout=600,
+    ) as response:
         response.raise_for_status()
         with zip_path.open("wb") as zip_out:
             for chunk in response.iter_bytes():
