@@ -154,7 +154,9 @@ def scrap_zip_content(
                     "dataset_url_in_repository": zip_file.dataset_url_in_repository,
                     "file_url_in_repository": zip_file.file_url_in_repository,
                     "containing_archive_file_name": zip_file.file_name,
-                    "file_name": file_item["file_name"],
+                    # Integrate the zip file name into the contained file name
+                    # to maintain file hierarchy.
+                    "file_name": zip_file.file_name + "/" + file_item["file_name"],
                     "file_size_in_bytes": file_item["file_size"],
                 }
             )
@@ -393,9 +395,16 @@ def search_all_datasets(
                 json_response, logger=logger
             )
             # Merge datasets and remove duplicates.
-            datasets = remove_duplicates_in_list_of_dicts(datasets + datasets_tmp)
+            # The same dataset can be found with several file types, with different
+            # numbers of views or downloads: compare dataset ids only.
+            datasets = remove_duplicates_in_list_of_dicts(
+                datasets + datasets_tmp, unique_keys=["dataset_id_in_repository"]
+            )
             # Merge files and remove duplicates.
-            files = remove_duplicates_in_list_of_dicts(files + files_tmp)
+            files = remove_duplicates_in_list_of_dicts(
+                files + files_tmp,
+                unique_keys=["dataset_id_in_repository", "file_name"],
+            )
             logger.success(
                 f"Found so far: {len(datasets):,} datasets and {len(files):,} files"
             )
