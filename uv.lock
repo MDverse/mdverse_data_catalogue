@@ -1916,10 +1916,10 @@ dependencies = [
     { name = "pydantic" },
     { name = "python-dotenv" },
     { name = "pyyaml" },
+    { name = "remotezip" },
     { name = "selenium" },
     { name = "sqlmodel" },
     { name = "tqdm" },
-    { name = "unzip-http" },
     { name = "uvicorn" },
 ]
 
@@ -1961,10 +1961,10 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.12.4" },
     { name = "python-dotenv", specifier = ">=1.0.1" },
     { name = "pyyaml", specifier = ">=6.0.2" },
+    { name = "remotezip", specifier = ">=0.12.6" },
     { name = "selenium", specifier = ">=4.40.0" },
     { name = "sqlmodel", specifier = ">=0.0.37" },
     { name = "tqdm", specifier = ">=4.67.3" },
-    { name = "unzip-http", specifier = ">=0.9" },
     { name = "uvicorn", specifier = ">=0.45.0" },
 ]
 
@@ -2981,6 +2981,18 @@ wheels = [
 ]
 
 [[package]]
+name = "remotezip"
+version = "0.12.6"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "requests" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/2d/59/fce81d37a393329b4604a3095fe8aa2df216f2de8d70fafced6c57ee7b24/remotezip-0.12.6.tar.gz", hash = "sha256:54a9d93bfe015ec79aa3a3869f0666360aa8d02626c16956e65ca7f33274b4fa", size = 8298, upload-time = "2026-08-29T10:10:13.068Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/cd/75/da5d9332dd0e2d1aff6ee1e5eb84527f0bda6054bd16fe7789f0f51e953a/remotezip-0.12.6-py3-none-any.whl", hash = "sha256:ffbfe0d8658fd56b8de540686ae647e50150f6ee7ec25a2cd96fa6fbadb84418", size = 8573, upload-time = "2026-08-29T10:10:12.086Z" },
+]
+
+[[package]]
 name = "requests"
 version = "2.34.2"
 source = { registry = "https://pypi.org/simple" }
@@ -3699,18 +3711,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/81/5b/879b2f932adfa7a053c360d50bc896c977fa6426109185f7c12ebdd0cb9d/tzlocal-5.4.4.tar.gz", hash = "sha256:8dbb8660838688a7b6ba4fed31d18dedf842afb4d47ca050d6d891c2c15f3be4", size = 31170, upload-time = "2026-06-29T08:03:40.026Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/9e/a4/017a7a6cbe387d961a688ec31364ae60a5c4e22c96ae9921b79a947c855d/tzlocal-5.4.4-py3-none-any.whl", hash = "sha256:aae09f0126a8a86fa736be266eb4a471380d26a0de3bc14844e7821fee3e2a15", size = 18115, upload-time = "2026-06-29T08:03:38.666Z" },
-]
-
-[[package]]
-name = "unzip-http"
-version = "0.9"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "urllib3" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/d1/bc/a192184da5422a1f5d36a2d04fcacd9104baa4577504851ccabbbc1840fd/unzip_http-0.9.tar.gz", hash = "sha256:40a544eff024bb4a7b282ccc32ade78aa2f1c2e74a3daf52bfa674fe1bb403c3", size = 7760, upload-time = "2026-10-29T00:03:22.187Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/02/b7/e864f83d7097bb2fff8639716bb0321fee3e565002176f416c3a285c2c98/unzip_http-0.9-py3-none-any.whl", hash = "sha256:4c483080e9d0f3cef10a0505dd91e9cd684de25c6da73b7241a915b02632115a", size = 7688, upload-time = "2026-10-29T00:03:20.902Z" },
 ]
 
 [[package]]
