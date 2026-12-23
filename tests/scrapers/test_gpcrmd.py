@@ -6,6 +6,8 @@ import pytest
 from mdverse.models.utils import normalize_datasets_metadata
 from mdverse.scrapers.gpcrmd import (
     extract_datasets_and_files_metadata,
+    extract_pdb_id,
+    extract_protein_from_api,
     fetch_all_datasets_html_pages,
     retrieve_optional_text_field,
 )
@@ -47,6 +49,24 @@ HTML_CONTENT_196 = [
     "Solvent type: TIP3P",
 ]
 
+# Dataset without protein metadata in the API.
+DATASET_202 = {
+    "dyn_id": 202,
+    "url": "https://www.gpcrmd.org/dynadb/dynamics/id/202/",
+    "modelname": "inactive FZD6 bound to Smoothened agonist",
+    "protname": None,
+    "uniprot": None,
+    "species": None,
+    "pdb_namechain": "HOMO",
+}
+# Excerpt of the text extracted from the dataset page.
+HTML_CONTENT_202 = [
+    "Number of molecules:",
+    "Water: 15897",
+    "Frizzled-6: 1",
+    "Total number of atoms: 77153",
+]
+
 
 @pytest.mark.parametrize(
     ("dataset", "html_content", "expected_description", "expected_authors"),
@@ -76,6 +96,73 @@ def test_extract_metadata_with_optional_html_fields(
     assert normalized_datasets[0].description == expected_description
     authors = [author.full_name for author in normalized_datasets[0].authors]
     assert authors == expected_authors
+
+
+@pytest.mark.parametrize(
+    ("dataset", "html_content", "expected_molecules"),
+    [
+        (DATASET_191, HTML_CONTENT_191, ["Smoothened homolog"]),
+        # Protein name only available in the HTML page.
+        (DATASET_202, HTML_CONTENT_202, ["Water", "Frizzled-6"]),
+        # Protein name not available at all.
+        (DATASET_202, [], []),
+    ],
+)
+def test_extract_molecules_with_optional_protein_name(
+    dataset: dict, html_content: list[str], expected_molecules: list[str]
+) -> None:
+    """Test that a missing protein name in the API does not stop the extraction."""
+    # The HTML content does not list any file, so no HTTP request is made.
+    with httpx.Client() as client:
+        datasets, _ = extract_datasets_and_files_metadata(
+            client, [dataset], [html_content]
+        )
+    normalized_datasets = normalize_datasets_metadata(datasets)
+    assert len(normalized_datasets) == 1
+    molecules = [mol.name for mol in normalized_datasets[0].simulation.molecules]
+    assert molecules == expected_molecules
+
+
+@pytest.mark.parametrize(
+    ("pdb_namechain", "expected_pdb_id"),
+    [
+        ("6KPF", "6KPF"),
+        ("10JB", "10JB"),
+        ("6kpf", "6KPF"),
+        # The chain name is removed.
+        ("5L7I.Z", "5L7I"),
+        # Placeholders found in GPCRmd.
+        ("HOMO", None),
+        ("Homo", None),
+        ("ALPHA", None),
+        ("AF3M", None),
+        ("XXXX", None),
+        ("NONE", None),
+        # Invalid formats.
+        ("6KPFA", None),
+        ("6KPF.", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_extract_pdb_id(pdb_namechain: str | None, expected_pdb_id: str | None) -> None:
+    """Test the validation of the PDB ID format."""
+    assert extract_pdb_id(pdb_namechain) == expected_pdb_id
+
+
+@pytest.mark.parametrize(
+    ("pdb_namechain", "expected_urls"),
+    [
+        ("5L7I.Z", ["https://www.rcsb.org/structure/5L7I"]),
+        ("HOMO", []),
+    ],
+)
+def test_extract_protein_pdb_link(pdb_namechain: str, expected_urls: list[str]) -> None:
+    """Test that PDB links are only created for valid PDB IDs."""
+    dataset = {**DATASET_191, "pdb_namechain": pdb_namechain}
+    protein = extract_protein_from_api(dataset, "191")[0]
+    assert protein.name == "Smoothened homolog"
+    assert [link.url for link in protein.external_identifiers] == expected_urls
 
 
 @pytest.mark.network

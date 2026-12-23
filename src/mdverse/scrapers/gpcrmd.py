@@ -42,6 +42,9 @@ from .network import (
 from .toolbox import print_statistics
 
 BASE_GPCRMD_URL = "https://www.gpcrmd.org/api/search_all"
+# PDB ID (a digit followed by 3 alphanumeric characters)
+# with an optional chain name, for example "6KPF" or "5L7I.Z".
+PDB_ID_PATTERN = re.compile(r"([0-9][A-Za-z0-9]{3})(?:\.[A-Za-z0-9]+)?")
 
 
 def scrape_all_datasets(
@@ -361,6 +364,88 @@ def _parse_authors(raw_authors: str | None) -> list[Person]:
     return [Person(full_name=raw_str)]
 
 
+def extract_pdb_id(pdb_namechain: str | None) -> str | None:
+    """
+    Extract a valid PDB ID from the `pdb_namechain` field of the API.
+
+    The chain name is removed since it is not part of the PDB ID.
+    Placeholders used for models without experimental structure
+    (such as "HOMO", "ALPHA", "AF3M" or "NONE") are discarded.
+
+    Parameters
+    ----------
+    pdb_namechain : str | None
+        PDB ID with an optional chain name, for example "6KPF" or "5L7I.Z".
+
+    Returns
+    -------
+    str | None
+        The PDB ID in upper case, or None if the format is not valid.
+    """
+    if not pdb_namechain:
+        return None
+    match = PDB_ID_PATTERN.fullmatch(pdb_namechain.strip())
+    return match.group(1).upper() if match else None
+
+
+def extract_protein_from_api(
+    dataset: dict[str, Any],
+    dataset_id: str,
+    logger: "loguru.Logger" = loguru.logger,
+) -> list[Molecule]:
+    """
+    Extract the simulated protein from the API metadata of a dataset.
+
+    The API does not provide the protein name for all datasets.
+    In this case, the protein is usually listed in the dataset HTML page.
+
+    Parameters
+    ----------
+    dataset : dict[str, Any]
+        Raw dataset metadata from the GPCRmd API.
+    dataset_id : str
+        Identifier of the dataset, used for logging.
+    logger : loguru.Logger
+        Logger for logging messages.
+
+    Returns
+    -------
+    list[Molecule]
+        A list with the protein, or an empty list if the protein name is missing.
+    """
+    protein_name = dataset.get("protname")
+    if not protein_name:
+        logger.warning(f"No protein name found in API for dataset `{dataset_id}`.")
+        return []
+    # Get Uniprot ID and PDB ID.
+    db_links = []
+    uniprot_id = dataset.get("uniprot")
+    if uniprot_id:
+        db_links.append(
+            ExternalIdentifier(
+                database_name="uniprot",
+                identifier=uniprot_id,
+                url=f"https://www.uniprot.org/uniprotkb/{uniprot_id}/entry",
+            )
+        )
+    pdb_id = extract_pdb_id(dataset.get("pdb_namechain"))
+    if pdb_id:
+        db_links.append(
+            ExternalIdentifier(
+                database_name="pdb",
+                identifier=pdb_id,
+                url=f"https://www.rcsb.org/structure/{pdb_id}",
+            )
+        )
+    return [
+        Molecule(
+            name=protein_name,
+            organism=dataset.get("species"),
+            external_identifiers=db_links,
+        )
+    ]
+
+
 def extract_datasets_and_files_metadata(
     client: httpx.Client,
     datasets: list[dict[str, Any]],
@@ -448,33 +533,8 @@ def extract_datasets_and_files_metadata(
                 ForceFieldModel(name=solvent_model[0], version=None)
             )
         # Molecules.
-        # Get Uniprot ID and PDB ID from the API metadata.
-        db_links = []
-        uniprot_id = dataset.get("uniprot")
-        if uniprot_id:
-            db_links.append(
-                ExternalIdentifier(
-                    database_name="uniprot",
-                    identifier=uniprot_id,
-                    url=f"https://www.uniprot.org/uniprotkb/{uniprot_id}/entry",
-                )
-            )
-        pdb_id = dataset.get("pdb_namechain")
-        if pdb_id:
-            db_links.append(
-                ExternalIdentifier(
-                    database_name="pdb",
-                    identifier=pdb_id,
-                    url=f"https://www.rcsb.org/structure/{pdb_id}",
-                )
-            )
-        molecules = [
-            Molecule(
-                name=dataset.get("protname"),
-                organism=dataset.get("species"),
-                external_identifiers=db_links,
-            )
-        ]
+        # Get the simulated protein from the API metadata.
+        molecules = extract_protein_from_api(dataset, dataset_id, logger=logger)
         # Add other molecules scraped from HTML.
         # Like membrane lipids, ions, water, etc.
         html_mols = retrieve_metadata_from_html_dataset_page(
