@@ -60,6 +60,11 @@ API entrypoint to search for all datasets at once:
 
 Remark: Not all fields are always present. For instance in dataset [196](https://www.gpcrmd.org/dynadb/dynamics/id/196/), the `description` field is missing.
 
+The API also returns no protein name (`protname`), UniProt identifier or species for some datasets, for instance dataset [202](https://www.gpcrmd.org/api/search_dyn/info/202/).
+In this case, molecules are only extracted from the dataset web page (here, [for dataset 202](https://www.gpcrmd.org/dynadb/dynamics/id/202/)).
+
+The PDB ID (`pdb_namechain`) can include a chain name (`5L7I.Z`), which is removed. Placeholders that are not valid PDB IDs (`HOMO`, `ALPHA`, `AF3M`, `XXXX`, `NONE`) are ignored.
+
 ### Files
 
 The GPCRmd API does not provide any endpoint to access file-level metadata. File metadata is extracted from the dataset web page.
