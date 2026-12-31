@@ -20,6 +20,8 @@ METHODS_KEYWORDS = [
     "simulation details",
     "protocol",
     "computational methods",
+    "computational details",
+    "computational procedure",
     "methodology",
 ]
 # Keywords searched in subsection titles of the Methods sections.
