@@ -8,7 +8,6 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import click
-import httpx
 import loguru
 import pandas as pd
 from bs4 import BeautifulSoup
@@ -19,60 +18,11 @@ from mdverse.models.enums import PublicationSourceName
 from mdverse.models.person import Person
 from mdverse.models.publication import PublicationMetadata
 from mdverse.models.scraper import ScraperContext
-from mdverse.scrapers.network import (
-    create_httpx_client,
-    is_connection_to_server_working,
-)
 from mdverse.scrapers.toolbox import make_http_get_request_with_retries
 
-EUROPE_PMC_PING_URL = "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=test&format=json&pageSize=1"
 EUROPE_PMC_SEARCH_URL = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
-# Europe PMC query targeting Title, Abstract, and Methods sections
-# - TITLE_ABS: matches keywords in article title or abstract
-# - METHODS: searches strictly inside full-text methodology sections
-# - IN_PMC:y: ensures full-text XML availability for parsing
-# - OPEN_ACCESS:y: restricts retrieval to open-access articles
-# - NOT: removes reviews, editorials, errata, and corrections
-EUROPE_PMC_SEARCH_QUERY = (
-    '(TITLE_ABS:("molecular dynamics" OR "MD") '
-    'OR METHODS:(("molecular dynamics" OR "MD") AND (simulation* OR trajector*))) '
-    "AND OPEN_ACCESS:y AND IN_PMC:y "
-    "AND NOT TITLE:review* "
-    'AND NOT PUB_TYPE:("Review" OR "review-article" OR "Editorial" OR "Erratum")'
-)
-
-
-def load_existing_publications_from_parquet(
-    parquet_path: Path,
-    *,
-    logger: "loguru.Logger" = loguru.logger,
-) -> tuple[pd.DataFrame, set[str], dict[str, int]]:
-    """Load existing dataset from a Parquet file to avoid duplicates.
-
-    Returns
-    -------
-        tuple[pd.DataFrame, set[str], dict[str, int]]: DataFrame, DOIs, and counts.
-    """
-    if parquet_path.exists():
-        # Load the dataframe and convert DOIs to lowercase for consistent comparison.
-        dataframe = pd.read_parquet(parquet_path)
-        dois = set(dataframe["doi"].dropna().str.lower())
-        counts = {}
-        # Calculate the distribution of existing publications across known sources.
-        if "publication_source_name" in dataframe.columns:
-            source_counts = dataframe["publication_source_name"].value_counts()
-            counts = {
-                enum_value.value: int(source_counts.get(enum_value.value, 0))
-                for enum_value in PublicationSourceName
-            }
-        logger.info(f"Loaded {len(dois)} total existing papers from {parquet_path}.")
-        return dataframe, dois, counts
-    # Return empty structures when no previous parquet file is found.
-    return (
-        pd.DataFrame(),
-        set(),
-        {enum_value.value: 0 for enum_value in PublicationSourceName},
-    )
+# Retrieve all MD papers, even without available full text.
+EUROPE_PMC_SEARCH_QUERY = '"molecular dynamics"'
 
 
 def parse_authors(authors_data: list[dict]) -> list[Person]:
@@ -108,28 +58,57 @@ def parse_authors(authors_data: list[dict]) -> list[Person]:
     return parsed_authors
 
 
-def clean_markup_text(raw_text: str | None) -> str | None:
-    """Strip XML/HTML markup tags, decode HTML entities, and normalize whitespace.
+def html_to_plain_text(raw_text: str | None) -> str | None:
+    r"""Convert a text containing HTML into plain text.
+
+    Parameters
+    ----------
+    raw_text : str | None
+        Text that may contain HTML tags and entities.
 
     Returns
     -------
     str | None
-        Sanitized plain text, or None if the input is empty or invalid.
+        Plain text, or None if the input is empty or not a string.
+
+    Examples
+    --------
+    >>> html_to_plain_text("Na&amp;K channel at pH &lt; 7")
+    'Na&K channel at pH < 7'
+    >>> html_to_plain_text("<i>ab initio</i>  molecular\n dynamics")
+    'ab initio molecular dynamics'
+    >>> html_to_plain_text("PO&lt;sub&gt;4&lt;/sub&gt; ions")
+    'PO4 ions'
+    >>> html_to_plain_text("Cancer.<h4>Methodology</h4>We ran MD.")
+    'Cancer.\nMethodology\nWe ran MD.'
     """
     if not raw_text or not isinstance(raw_text, str):
         return None
-    # Decode HTML entities (&amp;, &lt;, &#x003b;, etc.)
+    # Decode HTML special characters, Exemples:
+    # - "Na&amp;K channel"            -> "Na&K channel"
+    # - "pH &lt; 7 and T &gt; 300 K"  -> "pH < 7 and T > 300 K"
+    # - "Ca&#x0002b; ions&#x003b"    -> "Ca+ ions"
     decoded_text = html.unescape(raw_text)
-    # Strip HTML/XML tags and keep text content
-    plain_text = BeautifulSoup(decoded_text, "html.parser").get_text(separator=" ")
-    # Collapse multiple spaces, non-breaking spaces (\xa0), and trailing whitespace
-    cleaned_text = re.sub(r"\s+", " ", plain_text).strip()
-    return cleaned_text or None
+    # Collapse multiple spaces, newlines and non-breaking spaces (\xa0)
+    single_spaced_text = re.sub(r"\s+", " ", decoded_text)
+    # Replace block tags by a newline so words around them are not glued together
+    # - "<h4>Abstract</h4>Inflammation is..."
+    # - before: "AbstractInflammation is..."
+    # - after:  "Abstract\nInflammation is..."
+    # These are the only block tags found in Europe PMC titles and abstracts.
+    lined_text = single_spaced_text
+    for block_tag in ["<h4>", "</h4>", "<p>", "</p>", "<title>", "</title>"]:
+        lined_text = lined_text.replace(block_tag, "\n")
+    # Strip remaining inline tags and keep text content
+    plain_text = BeautifulSoup(lined_text, "html.parser").get_text(separator="")
+    # Remove leading and trailing whitespace
+    # - "\nAbstract\nInflammation is bad. \nMethods\n\nWe ran MD.\n"
+    # - "Abstract\nInflammation is bad. \nMethods\n\nWe ran MD."
+    return plain_text.strip() or None
 
 
 def paginate_europe_pmc(
     *,
-    max_results: int | None = None,
     logger: "loguru.Logger" = loguru.logger,
 ) -> Generator[list[dict]]:
     """Stream search results continuously via Europe PMC cursor pagination.
@@ -149,71 +128,48 @@ def paginate_europe_pmc(
             params={
                 "query": EUROPE_PMC_SEARCH_QUERY,
                 "format": "json",
+                # Small pages to avoid overloading the Europe PMC server.
                 "pageSize": 50,
                 "resultType": "core",
                 "cursorMark": cursor,
             },
-            timeout=30,
+            timeout=60,
             delay_before_request=1,
+            # More attempts to survive temporary server errors (503).
+            max_attempts=10,
             logger=logger,
         )
-        response.raise_for_status()
+        # Response is None when all attempts failed.
+        if response is None:
+            logger.error(f"Europe PMC API not responding, stopped after {total}.")
+            break
         data = response.json()
         results = data.get("resultList", {}).get("result", [])
         if not results:
             logger.warning("No results returned from Europe PMC API.")
             break
         yield results
-        # Update counters and evaluate the breaking condition for maximum limits.
+        # Update counters and stop at the last page.
         total += len(results)
         next_cursor = data.get("nextCursorMark")
-        if (max_results and total >= max_results) or (next_cursor == cursor):
-            logger.warning(
-                f"Reached max results or last page: {total} records processed."
-            )
+        if next_cursor == cursor:
+            logger.info(f"Reached last page: {total} records processed.")
             break
         cursor = next_cursor
 
 
-def fetch_full_text_article_xml(
-    pmcid: str,
-    logger: "loguru.Logger" = loguru.logger,
-) -> str | None:
-    """Fetch XML content for a PMCID and parse it into a BeautifulSoup object.
-
-    Returns
-    -------
-        str | None: The raw XML content, or None if the request failed.
-    """
-    url = f"https://www.ebi.ac.uk/europepmc/webservices/rest/{pmcid}/fullTextXML"
-    try:
-        response = make_http_get_request_with_retries(
-            url=url,
-            timeout=30,
-            delay_before_request=1,
-            logger=logger,
-        )
-        if response.status_code != 200:
-            logger.error(
-                f"[PMC] Fetch XML failed for {pmcid} ({response.status_code})."
-            )
-            return None
-        return response.text
-    except httpx.HTTPError as error:
-        logger.error(f"[PMC] XML request failed for {pmcid}: {error}.")
-        return None
-
-
-def extract_external_links(xml_content: str) -> list[str]:
+def extract_external_links(soup: BeautifulSoup) -> list[str]:
     """Extract and deduplicate all HTTP and HTTPS URLs from XML tags and body text.
+
+    Parameters
+    ----------
+    soup : BeautifulSoup
+        Parsed XML article, shared with the Methods extraction to parse once.
 
     Returns
     -------
         list[str]: Unique external links found in the publication.
     """
-    if not xml_content or not isinstance(xml_content, str):
-        return []
-    soup = BeautifulSoup(xml_content, "xml")
     # Extract all HTTP and HTTPS URLs:
     # - \s  : stops at whitespace (spaces, tabs, newlines)
     # - < > : stops at XML/HTML tags and angle brackets
@@ -229,7 +185,7 @@ def extract_external_links(xml_content: str) -> list[str]:
 
 
 def parse_pmc_record(
-    raw_item: dict,
+    raw_metadata: dict,
     logger: "loguru.Logger" = loguru.logger,
 ) -> PublicationMetadata | None:
     """Parse a raw Europe PMC record into a publication model.
@@ -238,40 +194,53 @@ def parse_pmc_record(
     -------
         PublicationMetadata | None: Validated paper record or None.
     """
-    doi_val = raw_item.get("doi")
-    title_val = raw_item.get("title")
-    pmcid = str(raw_item.get("pmcid"))
+    doi_val = raw_metadata.get("doi")
+    title_val = raw_metadata.get("title")
+    # PMCID exists only for articles in PMC, fall back to the Europe PMC id.
+    pmcid = raw_metadata.get("pmcid")
+    publication_id = pmcid or raw_metadata.get("id")
     # Abort parsing if any mandatory bibliographic identifier is missing.
-    if not doi_val or not title_val or not pmcid:
+    if not doi_val or not title_val or not publication_id:
         return None
     # Clean and normalize the title, abstract, and DOI.
-    clean_title = clean_markup_text(title_val)
-    clean_abstract = clean_markup_text(raw_item.get("abstractText"))
+    clean_title = html_to_plain_text(title_val)
+    clean_abstract = html_to_plain_text(raw_metadata.get("abstractText"))
     clean_doi = str(doi_val).strip().lower()
     # Parse author metadata.
     parsed_authors = parse_authors(
-        raw_item.get("authorList", {}).get("author", []) or []
+        raw_metadata.get("authorList", {}).get("author", []) or []
     )
-    # Fetch and parse the full-text XML.
-    xml_content = fetch_full_text_article_xml(pmcid, logger)
     # Filter out empty or null keywords from the raw list.
-    raw_keywords = raw_item.get("keywordList", {}).get("keyword", [])
+    raw_keywords = raw_metadata.get("keywordList", {}).get("keyword", [])
     clean_keywords = list(filter(None, raw_keywords))
+    # Keep only PubMed publication types (e.g., 'Journal Article', 'Review'),
+    # always provided, and drop JATS types from PMC (e.g., 'research-article'),
+    # written in lower case.
+    raw_pub_types = raw_metadata.get("pubTypeList", {}).get("pubType", [])
+    pubmed_types = [pub_type for pub_type in raw_pub_types if pub_type[:1].isupper()]
     # Instantiate the Pydantic PublicationMetadata model.
     try:
         return PublicationMetadata(
             doi=clean_doi,
             publication_source_name=PublicationSourceName.EUROPE_PMC,
-            publication_id_in_source=pmcid,
+            publication_id_in_source=publication_id,
             url=f"https://doi.org/{clean_doi}",
             title=clean_title,
             authors=parsed_authors,
-            year=str(raw_item.get("pubYear", "")),
+            year=str(raw_metadata.get("pubYear", "")),
             abstract=clean_abstract,
-            journal=raw_item.get("journalInfo", {}).get("journal", {}).get("title"),
+            journal_name=raw_metadata.get("journalInfo", {})
+            .get("journal", {})
+            .get("title"),
+            type_of_publication=pubmed_types,
+            is_open_access=raw_metadata.get("isOpenAccess") == "Y",
+            # Full text is retrievable for open-access articles hosted by Europe PMC.
+            is_full_text_available=(
+                raw_metadata.get("isOpenAccess") == "Y"
+                and raw_metadata.get("inEPMC") == "Y"
+            ),
             keywords=clean_keywords,
-            full_text_xml=xml_content,
-            external_links=extract_external_links(xml_content),
+            license=raw_metadata.get("license"),
         )
     except ValidationError as error:
         logger.error(f"[PMC] Schema error ({clean_doi}): {error}.")
@@ -279,55 +248,30 @@ def parse_pmc_record(
 
 
 def export_papers_to_parquet(
-    dataframe: pd.DataFrame,
-    new_papers: list[PublicationMetadata],
+    papers: list[PublicationMetadata],
     filepath: Path,
     logger: "loguru.Logger" = loguru.logger,
-) -> pd.DataFrame:
-    """Export combined scraped publication records to a Parquet file.
-
-    Returns
-    -------
-        pd.DataFrame: Updated DataFrame with combined records.
-    """
+) -> None:
+    """Export scraped publication records to a Parquet file."""
     # Transform Pydantic models to a dataframe.
-    new_df = pd.DataFrame([paper.model_dump() for paper in new_papers])
-    # Combine with existing dataframe and drop duplicates based on DOI.
-    combined = (
-        pd.concat([dataframe, new_df], ignore_index=True).drop_duplicates(
-            subset=["doi"], keep="first"
-        )
-        if not dataframe.empty
-        else new_df
-    )
+    # Full-text fields (materials_and_methods, external_links) are filled by
+    # the extraction script: exclude these unset fields to avoid empty columns.
+    dataframe = pd.DataFrame([paper.model_dump(exclude_unset=True) for paper in papers])
     # Save to parquet, ensuring the directory exists.
     filepath.parent.mkdir(parents=True, exist_ok=True)
-    combined.to_parquet(filepath, index=False)
-    logger.success(f"Batch saved to {filepath.name}.")
-    return combined
+    dataframe.to_parquet(filepath, index=False)
+    logger.success(f"Saved {len(papers)} papers to {filepath}.")
 
 
 def scrape_europe_pmc(
-    existing_df: pd.DataFrame,
-    existing_dois: set[str],
-    output_path: Path,
     *,
-    batch_size: int,
     nb_test: int | None,
     logger: "loguru.Logger" = loguru.logger,
-) -> tuple[pd.DataFrame, list[PublicationMetadata], int]:
-    """Iterate over Europe PMC stream pages and save papers in batches.
+) -> list[PublicationMetadata]:
+    """Iterate over Europe PMC stream pages and collect papers.
 
     Parameters
     ----------
-    existing_df : pd.DataFrame
-        Publications already saved in the parquet file.
-    existing_dois : set[str]
-        DOIs already saved, used to skip duplicates. Updated in place.
-    output_path : Path
-        Parquet file where batches are saved.
-    batch_size : int
-        Number of papers to collect before saving them.
     nb_test : int | None
         Maximum number of papers to scrape (debug mode). None means no limit.
     logger : loguru.Logger
@@ -335,35 +279,24 @@ def scrape_europe_pmc(
 
     Returns
     -------
-    tuple[pd.DataFrame, list[PublicationMetadata], int]:
-        Updated dataframe, papers still waiting to be saved (the caller
-        must save them), and number of papers scraped.
+    list[PublicationMetadata]
+        Validated papers, without duplicated DOIs.
     """
-    pmc_count = 0
-    # Papers scraped but not saved yet, written once the batch is full.
-    # It contains validated PublicationMetadata instances.
-    pending_batch = []
+    papers = []
+    # DOIs already collected, used to skip duplicates.
+    seen_dois = set()
     # Walk through the endless results generator and parse items individually.
-    for page_results in paginate_europe_pmc(max_results=None, logger=logger):
-        for raw_item in page_results:
-            if nb_test and pmc_count >= nb_test:
-                return existing_df, pending_batch, pmc_count
-            doi_val = raw_item.get("doi")
-            if not doi_val or str(doi_val).strip().lower() in existing_dois:
-                continue
-            paper = parse_pmc_record(raw_item, logger)
-            # Register validated papers into the pending queue for delayed saving.
-            if paper:
-                pmc_count += 1
-                existing_dois.add(paper.doi)
-                pending_batch.append(paper)
-                logger.info(f"[PMC] Scraped #{pmc_count} ({paper.doi})")
-                if len(pending_batch) >= batch_size:
-                    existing_df = export_papers_to_parquet(
-                        existing_df, pending_batch, output_path, logger
-                    )
-                    pending_batch = []
-    return existing_df, pending_batch, pmc_count
+    for page_results in paginate_europe_pmc(logger=logger):
+        for raw_metadata in page_results:
+            if nb_test and len(papers) >= nb_test:
+                return papers
+            paper = parse_pmc_record(raw_metadata, logger)
+            # Keep validated papers not already collected.
+            if paper and paper.doi not in seen_dois:
+                seen_dois.add(paper.doi)
+                papers.append(paper)
+                logger.info(f"[PMC] Scraped #{len(papers)} ({paper.doi})")
+    return papers
 
 
 @click.command(
@@ -378,13 +311,6 @@ def scrape_europe_pmc(
     help="Enable debug mode.",
 )
 @click.option(
-    "--batch-size",
-    "batch_size",
-    type=int,
-    default=10,
-    help="Number of scraped papers per batch saving.",
-)
-@click.option(
     "--output-dir",
     "output_dir_path",
     type=click.Path(exists=True, file_okay=False, dir_okay=True, path_type=Path),
@@ -392,7 +318,6 @@ def scrape_europe_pmc(
     help="Output directory path to save results.",
 )
 def main(
-    batch_size: int,
     output_dir_path: Path,
     *,
     is_in_debug_mode: bool = False,
@@ -413,42 +338,13 @@ def main(
         nb_test = 10
         logger.warning("Debug mode is ON.")
         logger.warning(f"Limiting number of publications to {nb_test}.")
-    # Verify if parquet file exists and load existing DOIs.
-    existing_df, existing_dois, existing_counts = (
-        load_existing_publications_from_parquet(scraper.publications_parquet_file_path)
-    )
-    # Create HTTPX client.
-    client = create_httpx_client()
-    total_scraped = 0
-    # Check connection to Europe PMC API and run the scraper.
-    if is_connection_to_server_working(client, EUROPE_PMC_PING_URL, logger=logger):
-        logger.success(
-            f"Connection to {PublicationSourceName.EUROPE_PMC.value} API successful!"
-        )
-        existing_df, pending_batch, scraped_count = scrape_europe_pmc(
-            existing_df,
-            existing_dois,
-            scraper.publications_parquet_file_path,
-            batch_size=batch_size,
-            nb_test=nb_test,
-            logger=logger,
-        )
-    else:
-        logger.error("Connection to Europe PMC API failed.")
+    # Scrape all pages, then save the papers once.
+    papers = scrape_europe_pmc(nb_test=nb_test, logger=logger)
+    if not papers:
+        logger.error(f"No papers scraped from {scraper.data_source_name}.")
         logger.error("Exiting.")
         sys.exit(1)
-    if scraped_count == 0:
-        logger.warning(
-            f"[{scraper.data_source_name}] No new papers scraped. "
-            f"All fetched are already in {scraper.publications_parquet_file_path.name} "
-            f"({existing_counts.get(scraper.data_source_name, 0)} existing)."
-        )
-    total_scraped += scraped_count
-    # Final batch save if any pending papers remain.
-    if pending_batch:
-        export_papers_to_parquet(
-            existing_df, pending_batch, scraper.publications_parquet_file_path, logger
-        )
+    export_papers_to_parquet(papers, scraper.publications_parquet_file_path, logger)
     # Print elapsed time.
     elapsed_time = int((datetime.now() - scraper.start_time).total_seconds())
     logger.success(
