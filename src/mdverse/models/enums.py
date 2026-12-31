@@ -25,7 +25,6 @@ class DatasetSourceName(StrEnum):
     MDPOSIT_INRIA_NODE = "mdposit_inria_node"
     MDPOSIT_MMB_NODE = "mdposit_mmb_node"
     MDPOSIT_CINECA_NODE = "mdposit_cineca_node"
-    HUGGINGFACE = "huggingface"
 
 
 class PublicationSourceName(StrEnum):

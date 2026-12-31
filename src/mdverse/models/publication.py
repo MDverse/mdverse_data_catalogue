@@ -27,7 +27,7 @@ class PublicationCoreMetadata(BaseModel):
         description=(
             "Name of the source publication. "
             "Allowed values in the PublicationSourceName enum. "
-            "Examples: EUROPE_PMC, HUGGINGFACE, ARXIV..."
+            "Example: EUROPE_PMC."
         ),
     )
     publication_id_in_source: str | None = Field(
