@@ -47,19 +47,39 @@ class PublicationMetadata(PublicationCoreMetadata):
 
     model_config = ConfigDict(extra="forbid")
 
-    title: str = Field(..., description="Title of the publication.")
+    journal_name: str | None = Field(
+        None, description="Name of the journal the paper has been published in."
+    )
+    year: str = Field(..., description="Year of publication in YYYY format.")
     authors: list[Person] = Field(
         default_factory=list, description="List of authors of the publication."
     )
-    year: str = Field(..., description="Year of publication in YYYY format.")
+    title: str = Field(..., description="Title of the publication.")
     abstract: str | None = Field(None, description="Abstract of the publication.")
-    journal: str | None = Field(None, description="Journal of the publication.")
     keywords: list[str] = Field(
         default_factory=list,
         description="List of keywords associated with the publication.",
     )
-    full_text_xml: str | None = Field(
-        None, description="Raw JATS XML full text of the publication."
+    type_of_publication: list[str] = Field(
+        default_factory=list,
+        description="Types of publication (e.g., 'Journal Article', 'Preprint').",
+    )
+    license: str | None = Field(
+        None,
+        description=(
+            "License of the publication (e.g., 'cc by', 'cc by-nc-nd'). "
+            "None if the publication has no open license."
+        ),
+    )
+    is_open_access: bool | None = Field(
+        None, description="Whether the publication is open access."
+    )
+    is_full_text_available: bool | None = Field(
+        None,
+        description=(
+            "Whether the full text can be retrieved from the source "
+            "(open access and hosted by the source)."
+        ),
     )
     materials_and_methods: str | None = Field(
         None, description="Extracted Materials and Methods section text."
