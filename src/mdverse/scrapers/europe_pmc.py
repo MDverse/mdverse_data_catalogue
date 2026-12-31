@@ -84,7 +84,7 @@ def html_to_plain_text(raw_text: str | None) -> str | None:
     """
     if not raw_text or not isinstance(raw_text, str):
         return None
-    # Decode HTML special characters, Exemples:
+    # Decode HTML special characters. Examples:
     # - "Na&amp;K channel"            -> "Na&K channel"
     # - "pH &lt; 7 and T &gt; 300 K"  -> "pH < 7 and T > 300 K"
     # - "Ca&#x0002b; ions&#x003b"    -> "Ca+ ions"
@@ -156,32 +156,6 @@ def paginate_europe_pmc(
             logger.info(f"Reached last page: {total} records processed.")
             break
         cursor = next_cursor
-
-
-def extract_external_links(soup: BeautifulSoup) -> list[str]:
-    """Extract and deduplicate all HTTP and HTTPS URLs from XML tags and body text.
-
-    Parameters
-    ----------
-    soup : BeautifulSoup
-        Parsed XML article, shared with the Methods extraction to parse once.
-
-    Returns
-    -------
-        list[str]: Unique external links found in the publication.
-    """
-    # Extract all HTTP and HTTPS URLs:
-    # - \s  : stops at whitespace (spaces, tabs, newlines)
-    # - < > : stops at XML/HTML tags and angle brackets
-    # - ' " : stops at single and double quotes
-    # - ( ) : stops at enclosing parentheses
-    raw_urls = re.findall(
-        r"https?://[^\s><'\"()]+", soup.get_text(), flags=re.IGNORECASE
-    )
-    # Clean and deduplicate URLs.
-    cleaned_urls = set()
-    cleaned_urls.update(url.rstrip(".,;()[]") for url in raw_urls if url)
-    return list(cleaned_urls)
 
 
 def parse_pmc_record(
@@ -330,7 +304,7 @@ def main(
         is_in_debug_mode=is_in_debug_mode,
     )
     logger = create_logger(logpath=scraper.log_file_path, level="INFO")
-    # Log script name and doctring.
+    # Log script name and docstring.
     logger.info(__file__)
     logger.info(__doc__)
     nb_test = None

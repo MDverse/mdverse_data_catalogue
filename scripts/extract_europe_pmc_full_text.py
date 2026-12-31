@@ -10,19 +10,17 @@ from bs4 import BeautifulSoup, ParserRejectedMarkup, Tag
 from lxml import etree
 
 from mdverse.core.logger import create_logger
-from mdverse.scrapers.europe_pmc import extract_external_links
 from mdverse.scrapers.toolbox import make_http_get_request_with_retries
 
+# Keywords searched in section titles.
+# "method" also matches "Materials and Methods", "Methodology", etc.
 METHODS_KEYWORDS = [
     "method",
-    "materials and methods",
     "experimental",
-    "simulation details",
     "protocol",
-    "computational methods",
+    "simulation details",
     "computational details",
     "computational procedure",
-    "methodology",
 ]
 # Keywords searched in subsection titles of the Methods sections.
 # "MD" uses word boundaries to avoid matching words such as "cmd".
@@ -124,10 +122,10 @@ def extract_materials_and_methods(
     # Step 1: Methods sections, searched in section titles only.
     # A subsection is a <sec> inside another <sec>.
     methods_sections = []
+    methods_pattern = re.compile("|".join(METHODS_KEYWORDS), re.IGNORECASE)
     for section in article.find_all("sec"):
         is_subsection = section.find_parent("sec") is not None
         # The section title is searched in the <title> tag of the section only.
-        methods_pattern = re.compile("|".join(METHODS_KEYWORDS), re.IGNORECASE)
         if not is_subsection and methods_pattern.search(get_section_title(section)):
             methods_sections.append(section)
     # Step 2: without Methods section, nothing is extracted.
@@ -150,8 +148,8 @@ def extract_materials_and_methods(
     selected_sections = md_subsections or methods_sections
     selected_titles = [get_section_title(section) for section in selected_sections]
     logger.info(f"[{pmcid}] Extracted sections: {selected_titles}.")
-    # Keep the titles and paragraphs of the selected section,
-    # skipping figures, tables, and other elements.
+    # Keep the titles and paragraphs of the selected sections, including captions.
+    # Table cells, formulas and labels are skipped.
     selected_texts = []
     for section in selected_sections:
         for element in section.find_all(["title", "p"]):
@@ -165,6 +163,31 @@ def extract_materials_and_methods(
     # Collapse spaces and newlines of the XML layout.
     methods_text = re.sub(r"\s+", " ", raw_methods_text).strip()
     return methods_text or None
+
+
+def extract_external_links(article: BeautifulSoup) -> list[str]:
+    """Extract the unique HTTP and HTTPS URLs from the text of an article.
+
+    Parameters
+    ----------
+    article : BeautifulSoup
+        Parsed XML article.
+
+    Returns
+    -------
+    list[str]
+        Unique external links, in their order of appearance.
+    """
+    # Extract all HTTP and HTTPS URLs:
+    # - \s  : stops at whitespace (spaces, tabs, newlines)
+    # - < > : stops at XML/HTML tags and angle brackets
+    # - ' " : stops at single and double quotes
+    # - ( ) : stops at enclosing parentheses
+    raw_urls = re.findall(
+        r"https?://[^\s><'\"()]+", article.get_text(), flags=re.IGNORECASE
+    )
+    # Remove trailing punctuation, then duplicates (a dict keeps the order).
+    return list(dict.fromkeys(url.rstrip(".,;()[]") for url in raw_urls))
 
 
 def process_publications_full_text(
