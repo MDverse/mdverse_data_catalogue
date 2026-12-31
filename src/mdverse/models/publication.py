@@ -78,7 +78,7 @@ class PublicationMetadata(PublicationCoreMetadata):
         None,
         description=(
             "Whether the full text can be retrieved from the source "
-            "(open access and hosted by the source)."
+            "(e.g., open access with a PMCID for Europe PMC)."
         ),
     )
     materials_and_methods: str | None = Field(

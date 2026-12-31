@@ -234,10 +234,10 @@ def parse_pmc_record(
             .get("title"),
             type_of_publication=pubmed_types,
             is_open_access=raw_metadata.get("isOpenAccess") == "Y",
-            # Full text is retrievable for open-access articles hosted by Europe PMC.
+            # Full text is retrievable for open-access articles with a PMCID
+            # (needed by the fullTextXML endpoint, preprints have none).
             is_full_text_available=(
-                raw_metadata.get("isOpenAccess") == "Y"
-                and raw_metadata.get("inEPMC") == "Y"
+                raw_metadata.get("isOpenAccess") == "Y" and bool(pmcid)
             ),
             keywords=clean_keywords,
             license=raw_metadata.get("license"),
