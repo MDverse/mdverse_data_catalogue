@@ -20,7 +20,7 @@ def print_tables_report(conn: duckdb.DuckDBPyConnection) -> None:
     """
     header = f"{'Table':<30} {'Columns':>8} {'Rows':>12}"
     separator = "-" * len(header)
-    logger.info("Content of each table")
+    logger.info("Content of each table:")
     logger.info(separator)
     logger.info(header)
     logger.info(separator)
@@ -62,7 +62,7 @@ def print_data_sources_report(conn: duckdb.DuckDBPyConnection) -> None:
         f"{'Last dataset':>14} {'Files':>12} {'Size (GB)':>12}"
     )
     separator = "-" * len(header)
-    logger.info("Datasets and files per data source")
+    logger.info("Datasets and files per data source:")
     logger.info(separator)
     logger.info(header)
     logger.info(separator)
@@ -75,6 +75,46 @@ def print_data_sources_report(conn: duckdb.DuckDBPyConnection) -> None:
             f"{last_date:>14} {files:>12,} {size:>12,.0f}"
         )
     logger.info(separator)
+
+
+def print_files_report(conn: duckdb.DuckDBPyConnection) -> None:
+    """Log datasets without files and a random example of GROMACS .mdp file.
+
+    Parameters
+    ----------
+    conn : duckdb.DuckDBPyConnection
+        Connection to the DuckDB database.
+    """
+    datasets = conn.execute("""
+        SELECT data_source_label, id_in_data_source
+        FROM datasets
+        WHERE dataset_id NOT IN (SELECT dataset_id FROM files)
+        ORDER BY ALL
+    """).fetchall()
+    logger.info(f"Number of datasets without files: {len(datasets):,}")
+    for source, dataset_id in datasets:
+        logger.info(f"  {source}: {dataset_id}")
+
+    mdp_files = conn.execute("""
+        SELECT
+            COUNT(*) OVER (),
+            f.name,
+            COALESCE(archive.name, 'N/A'),
+            d.data_source_label,
+            d.url_in_data_source
+        FROM files f
+        JOIN datasets d ON d.dataset_id = f.dataset_id
+        LEFT JOIN files archive ON archive.file_id = f.parent_zip_file_id
+        WHERE f.file_type_label = 'mdp'
+        ORDER BY random()
+        LIMIT 1
+    """).fetchall()
+    # The query returns no row when there is no .mdp file.
+    number_of_mdp_files = mdp_files[0][0] if mdp_files else 0
+    logger.info(f"Number of .mdp files: {number_of_mdp_files:,}")
+    for _, name, archive, source, url in mdp_files:
+        logger.info(f"  Random example: {name} (zip file: {archive})")
+        logger.info(f"  Dataset: {source}, {url}")
 
 
 def save_schema_diagram(conn: duckdb.DuckDBPyConnection, out_path: Path) -> None:
@@ -152,6 +192,8 @@ def main(db_path: Path, schema_outpath: Path | None) -> None:
         print_tables_report(conn)
         logger.info("")
         print_data_sources_report(conn)
+        logger.info("")
+        print_files_report(conn)
         if schema_outpath:
             save_schema_diagram(conn, schema_outpath)
 
