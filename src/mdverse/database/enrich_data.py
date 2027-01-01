@@ -1,4 +1,4 @@
-"""Enrichment functions for publications, AI models, and datasets metadata."""
+"""Enrichment functions for publications and datasets metadata."""
 
 import re
 from typing import Any
@@ -10,7 +10,6 @@ import numpy as np
 import pandas as pd
 from pydantic import ValidationError
 
-from mdverse.models.ai_model import AiModelMetadata
 from mdverse.models.dataset import DatasetMetadata
 from mdverse.models.enums import DatasetSourceName, ExternalDatabaseName
 from mdverse.scrapers.network import create_httpx_client
@@ -249,61 +248,6 @@ def fetch_publication_metadata(
     return {**default_meta, **(data or {})}
 
 
-def resolve_hf_model(
-    client: httpx.Client, model_id: str, logger: "loguru.Logger"
-) -> AiModelMetadata | None:
-    """Fetch HF model.
-
-    Returns
-    -------
-    AiModelMetadata | None
-        A validated AiModelMetadata object, or None if the fetch fails.
-    """
-    url = f"{HF_BASE_URL}/api/models/{model_id}"
-    try:
-        # Execute the HTTP fetch.
-        resp = client.get(url)
-        if resp.status_code != 200:
-            return None
-        data = resp.json()
-        card_data = data.get("cardData") or {}
-        raw_tags = data.get("tags", [])
-        keywords_list = (
-            [str(tag) for tag in raw_tags] if isinstance(raw_tags, list) else []
-        )
-        license_val = card_data.get("license")
-        # Extract license from tags if missing.
-        if not license_val:
-            for tag in keywords_list:
-                if tag.startswith("license:"):
-                    license_val = tag.replace("license:", "")
-                    break
-        safetensors_info = data.get("safetensors", {})
-        param_count = (
-            safetensors_info.get("total")
-            if isinstance(safetensors_info, dict)
-            else None
-        )
-        # Return validated Pydantic model.
-        return AiModelMetadata(
-            repository_name=DatasetSourceName.HUGGINGFACE,
-            model_id_in_repository=model_id,
-            model_url=f"https://huggingface.co/{model_id}",
-            description=data.get("description"),
-            license=license_val,
-            tasks=data.get("pipeline_tag"),
-            number_of_parameters=param_count,
-            keywords=keywords_list,
-            date_created=data.get("createdAt"),
-            date_last_updated=data.get("lastModified"),
-            doi=card_data.get("doi"),
-        )
-    except (httpx.HTTPError, ValueError, ValidationError, TypeError) as err:
-        # Catch unexpected payload structures safely.
-        logger.error(f"Failed resolving HF model {model_id}: {err}")
-        return None
-
-
 def resolve_hf_dataset(
     client: httpx.Client, dataset_id: str, logger: "loguru.Logger"
 ) -> DatasetMetadata | None:
@@ -363,36 +307,6 @@ def resolve_hf_dataset(
         # Suppress fatal errors on missing endpoints.
         logger.error(f"Failed resolving HF dataset {dataset_id}: {err}")
         return None
-
-
-def enrich_publication_models(
-    client: httpx.Client,
-    model_ids: list[Any],
-    logger: "loguru.Logger" = loguru.logger,
-) -> list[AiModelMetadata]:
-    """Resolve AI models.
-
-    Returns
-    -------
-    list[AiModelMetadata]
-        A list of successfully resolved model metadata objects.
-    """
-    resolved_models = []
-    # Loop over provided model identifiers.
-    for m_id in model_ids:
-        clean_id = None
-        if isinstance(m_id, str):
-            clean_id = m_id
-        elif isinstance(m_id, dict):
-            clean_id = m_id.get("model_id_in_repository") or m_id.get("id")
-        elif hasattr(m_id, "model_id_in_repository"):
-            clean_id = m_id.model_id_in_repository
-        # Process the clean string if valid.
-        if clean_id:
-            meta = resolve_hf_model(client, clean_id, logger)
-            if meta:
-                resolved_models.append(meta)
-    return resolved_models
 
 
 def enrich_publications_and_authors(
@@ -772,71 +686,6 @@ def _extract_pub_authors(row: dict) -> list[dict]:
     return author_recs
 
 
-def _extract_pub_models(
-    row: dict, client: httpx.Client, logger: "loguru.Logger"
-) -> tuple[list[dict], list[dict]]:
-    """Extract row models.
-
-    Returns
-    -------
-    tuple[list[dict], list[dict]]
-        A tuple containing model records and publication-model link records.
-    """
-    model_recs = []
-    link_recs = []
-    doi = row.get("doi")
-    ds_label = row.get("data_source_label")
-    id_in_source = row.get("id_in_data_source")
-    model_ids = (
-        row.get("model_ids") or row.get("linked_models") or row.get("model_references")
-    )
-    # Cast cleanly into collections.
-    if model_ids is not None:
-        if isinstance(model_ids, np.ndarray):
-            model_ids = model_ids.tolist()
-        elif not isinstance(model_ids, (list, tuple)):
-            model_ids = [model_ids]
-    if not model_ids:
-        return model_recs, link_recs
-    try:
-        resolved_models = enrich_publication_models(client, model_ids, logger=logger)
-        # Process and link valid models.
-        for m in resolved_models:
-            m_dict = m.model_dump()
-            kw_list = m_dict.get("keywords")
-            kw_str = (
-                " ;".join(kw_list) if isinstance(kw_list, list) else str(kw_list or "")
-            )
-            model_recs.append(
-                {
-                    "data_source_label": m_dict["repository_name"],
-                    "id_in_data_source": m_dict["model_id_in_repository"],
-                    "url_in_data_source": m_dict["model_url"],
-                    "doi": m_dict.get("doi"),
-                    "description": m_dict.get("description"),
-                    "license": m_dict.get("license"),
-                    "tasks": m_dict.get("tasks"),
-                    "number_of_parameters": m_dict.get("number_of_parameters"),
-                    "keywords": kw_str,
-                    "date_created": m_dict.get("date_created"),
-                    "date_last_updated": m_dict.get("date_last_updated"),
-                    "date_last_fetched": m_dict.get("date_last_fetched"),
-                }
-            )
-            link_recs.append(
-                {
-                    "pub_data_source_label": ds_label,
-                    "pub_id_in_data_source": id_in_source,
-                    "doi": doi,
-                    "model_data_source_label": m_dict["repository_name"],
-                    "model_id_in_data_source": m_dict["model_id_in_repository"],
-                }
-            )
-    except (httpx.HTTPError, ValueError, ValidationError, TypeError) as err:
-        logger.error(f"Failed extracting models for publication {doi}: {err}")
-    return model_recs, link_recs
-
-
 def _normalize_refs(refs: Any) -> list[Any]:
     """Normalize refs.
 
@@ -950,28 +799,23 @@ def _extract_pub_datasets(
 
 def extract_publications_relational_data(
     df: pd.DataFrame, client: httpx.Client, logger: "loguru.Logger"
-) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Extract relations.
 
     Returns
     -------
-    tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]
+    tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]
         A tuple of DataFrames for:
-        authors, AI models, links between publications and models, links between
-        publications and datasets, and resolved dataset metadata.
+        authors, links between publications and datasets, and resolved dataset
+        metadata.
     """
     author_recs = []
-    model_recs = []
-    link_recs = []
     pub_dataset_link_recs = []
     dataset_recs = []
     seen_datasets = set()
     # Batch processing initialization.
     for row in df.to_dict("records"):
         author_recs.extend(_extract_pub_authors(row))
-        row_model_recs, row_link_recs = _extract_pub_models(row, client, logger)
-        model_recs.extend(row_model_recs)
-        link_recs.extend(row_link_recs)
         row_pub_ds_recs, row_ds_recs = _extract_pub_datasets(
             row, client, logger, seen_datasets
         )
@@ -989,33 +833,6 @@ def extract_publications_relational_data(
             "first_name",
             "last_name",
             "affiliation",
-        ],
-    )
-    models_df = pd.DataFrame(
-        model_recs,
-        columns=[
-            "data_source_label",
-            "id_in_data_source",
-            "url_in_data_source",
-            "doi",
-            "description",
-            "license",
-            "tasks",
-            "number_of_parameters",
-            "keywords",
-            "date_created",
-            "date_last_updated",
-            "date_last_fetched",
-        ],
-    ).drop_duplicates(subset=["data_source_label", "id_in_data_source"])
-    links_df = pd.DataFrame(
-        link_recs,
-        columns=[
-            "pub_data_source_label",
-            "pub_id_in_data_source",
-            "doi",
-            "model_data_source_label",
-            "model_id_in_data_source",
         ],
     )
     pub_datasets_df = pd.DataFrame(
@@ -1047,4 +864,4 @@ def extract_publications_relational_data(
             "date_last_fetched",
         ],
     ).drop_duplicates(subset=["data_source_label", "id_in_data_source"])
-    return authors_df, models_df, links_df, pub_datasets_df, resolved_datasets_df
+    return authors_df, pub_datasets_df, resolved_datasets_df

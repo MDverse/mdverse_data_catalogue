@@ -110,27 +110,6 @@ CREATE TABLE IF NOT EXISTS files (
     is_from_zip_file BOOLEAN NOT NULL,
     parent_zip_file_id INTEGER REFERENCES files (file_id)
 );
-CREATE SEQUENCE IF NOT EXISTS ai_model_id_sequence START 1;
-CREATE TABLE IF NOT EXISTS ai_models (
-    ai_model_id INTEGER PRIMARY KEY DEFAULT nextval('ai_model_id_sequence'),
-    data_source_label VARCHAR NOT NULL REFERENCES data_sources (data_source_label),
-    id_in_data_source VARCHAR NOT NULL,
-    url_in_data_source VARCHAR NOT NULL,
-    doi VARCHAR,
-    description VARCHAR,
-    license VARCHAR,
-    tasks VARCHAR,
-    number_of_parameters BIGINT,
-    keywords VARCHAR,
-    -- Stored as comma-separated string
-    date_created VARCHAR,
-    -- format YYYY-MM-DD
-    date_last_updated VARCHAR,
-    -- format YYYY-MM-DD
-    date_last_fetched VARCHAR NOT NULL,
-    -- format YYYY-MM-DDTHH:MM:SS
-    UNIQUE (data_source_label, id_in_data_source)
-);
 CREATE SEQUENCE IF NOT EXISTS annotation_id_sequence START 1;
 CREATE TABLE IF NOT EXISTS annotations (
     annotation_id INTEGER PRIMARY KEY DEFAULT nextval('annotation_id_sequence'),
@@ -192,22 +171,6 @@ CREATE TABLE IF NOT EXISTS datasets_publications_link (
     FOREIGN KEY (dataset_id) REFERENCES datasets(dataset_id),
     FOREIGN KEY (publication_id) REFERENCES publications(publication_id)
 );
-CREATE TABLE IF NOT EXISTS models_authors_link (
-    ai_model_id INTEGER NOT NULL REFERENCES ai_models (ai_model_id),
-    person_id INTEGER NOT NULL REFERENCES persons (person_id),
-    PRIMARY KEY (ai_model_id, person_id)
-);
-CREATE TABLE IF NOT EXISTS publications_models_link (
-    publication_id INTEGER NOT NULL REFERENCES publications (publication_id),
-    ai_model_id INTEGER NOT NULL REFERENCES ai_models (ai_model_id),
-    PRIMARY KEY (publication_id, ai_model_id)
-);
-CREATE TABLE IF NOT EXISTS datasets_models_link (
-    dataset_id INTEGER NOT NULL REFERENCES datasets (dataset_id),
-    ai_model_id INTEGER NOT NULL REFERENCES ai_models (ai_model_id),
-    PRIMARY KEY (dataset_id, ai_model_id)
-);
 -- Indexes for faster queries
 CREATE INDEX IF NOT EXISTS idx_files_is_from_zip_file ON files (is_from_zip_file);
 CREATE INDEX IF NOT EXISTS idx_molecules_external_databases_database_label ON molecules_external_databases (database_label);
-CREATE INDEX IF NOT EXISTS idx_ai_models_id_in_data_source ON ai_models (data_source_label, id_in_data_source);

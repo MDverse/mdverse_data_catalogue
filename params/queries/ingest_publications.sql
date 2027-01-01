@@ -80,64 +80,6 @@ FROM _stage_publications_authors spa
         pub.data_source_label = spa.data_source_label
         AND pub.id_in_data_source = spa.id_in_data_source
     ) ON CONFLICT DO NOTHING;
--- Insert resolved AI models.
-INSERT INTO ai_models (
-        data_source_label,
-        id_in_data_source,
-        url_in_data_source,
-        doi,
-        description,
-        license,
-        tasks,
-        number_of_parameters,
-        keywords,
-        date_created,
-        date_last_updated,
-        date_last_fetched
-    )
-SELECT data_source_label,
-    id_in_data_source,
-    url_in_data_source,
-    doi,
-    description,
-    license,
-    tasks,
-    number_of_parameters,
-    keywords,
-    date_created,
-    date_last_updated,
-    date_last_fetched
-FROM _stage_ai_models ON CONFLICT (data_source_label, id_in_data_source) DO
-UPDATE
-SET description = EXCLUDED.description,
-    license = EXCLUDED.license,
-    tasks = EXCLUDED.tasks,
-    number_of_parameters = EXCLUDED.number_of_parameters,
-    keywords = EXCLUDED.keywords,
-    date_last_updated = EXCLUDED.date_last_updated,
-    date_last_fetched = EXCLUDED.date_last_fetched;
--- Link publications and AI models.
-INSERT INTO publications_models_link (publication_id, ai_model_id)
-SELECT DISTINCT pub.publication_id,
-    m.ai_model_id
-FROM _stage_publications_models_link spm
-    JOIN publications pub ON (
-        spm.doi IS NOT NULL
-        AND TRIM(spm.doi) != ''
-        AND pub.doi = spm.doi
-    )
-    OR (
-        pub.data_source_label = spm.pub_data_source_label
-        AND pub.id_in_data_source = spm.pub_id_in_data_source
-    )
-    JOIN ai_models m ON m.data_source_label = spm.model_data_source_label
-    AND m.id_in_data_source = spm.model_id_in_data_source ON CONFLICT DO NOTHING;
--- Link AI models and authors.
-INSERT INTO models_authors_link (ai_model_id, person_id)
-SELECT DISTINCT pml.ai_model_id,
-    apl.person_id
-FROM publications_models_link pml
-    JOIN authors_publications_link apl ON pml.publication_id = apl.publication_id ON CONFLICT DO NOTHING;
 -- Insert missing datasets discovered via publications.
 INSERT INTO datasets (
         data_source_label,
@@ -201,10 +143,4 @@ FROM _stage_publications_datasets_link spd
     )
     JOIN datasets d ON d.data_source_label = spd.dataset_data_source_label
     AND d.id_in_data_source = spd.dataset_id_in_data_source ON CONFLICT DO NOTHING;
--- Link datasets and AI models perfectly.
-INSERT INTO datasets_models_link (dataset_id, ai_model_id)
-SELECT DISTINCT dpl.dataset_id,
-    pml.ai_model_id
-FROM datasets_publications_link dpl
-    JOIN publications_models_link pml ON dpl.publication_id = pml.publication_id ON CONFLICT DO NOTHING;
 COMMIT;

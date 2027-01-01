@@ -10,7 +10,6 @@ from loguru import logger
 from mdverse.core.logger import create_logger
 
 TABLES = [
-    "ai_models",
     "annotation_categories",
     "annotation_provenances",
     "annotations",
@@ -19,18 +18,15 @@ TABLES = [
     "databases",
     "datasets",
     "datasets_authors_link",
-    "datasets_models_link",
     "datasets_publications_link",
     "file_types",
     "files",
-    "models_authors_link",
     "molecule_types",
     "molecules",
     "molecules_external_databases",
     "persons",
     "projects",
     "publications",
-    "publications_models_link",
 ]
 RELATIONSHIPS = {
     # Hierarchy / Lookups
@@ -40,7 +36,6 @@ RELATIONSHIPS = {
     ("projects", "datasets"): "||--o{",
     ("data_sources", "datasets"): "||--|{",
     ("data_sources", "publications"): "||--|{",
-    ("data_sources", "ai_models"): "||--|{",
     ("file_types", "files"): "||--|{",
     ("datasets", "files"): "||--|{",
     ("annotation_categories", "annotations"): "||--|{",
@@ -58,12 +53,6 @@ RELATIONSHIPS = {
     ("publications", "authors_publications_link"): "||--|{",
     ("datasets", "datasets_publications_link"): "||--|{",
     ("publications", "datasets_publications_link"): "||--|{",
-    ("ai_models", "models_authors_link"): "||--|{",
-    ("persons", "models_authors_link"): "||--|{",
-    ("publications", "publications_models_link"): "||--|{",
-    ("ai_models", "publications_models_link"): "||--|{",
-    ("datasets", "datasets_models_link"): "||--|{",
-    ("ai_models", "datasets_models_link"): "||--|{",
 }
 MACRO_URL = (
     "https://gist.github.com/lmangani/dc9ea2ba0a0b2a54a1330e7db868e0bc/raw/"

@@ -288,16 +288,13 @@ def ingest_publications(
         return
 
     with httpx.Client(timeout=10.0) as client:
-        authors_df, models_df, links_df, pub_datasets_df, resolved_datasets_df = (
+        authors_df, pub_datasets_df, resolved_datasets_df = (
             extract_publications_relational_data(df, client, logger)
         )
 
     stage_publications = df.drop(
         columns=[
             "authors",
-            "linked_models",
-            "model_ids",
-            "model_references",
             "materials_and_methods",
             "methods_section",
             "dataset_references",
@@ -308,8 +305,6 @@ def ingest_publications(
     views = {
         "_stage_publications": stage_publications,
         "_stage_publications_authors": authors_df,
-        "_stage_ai_models": models_df,
-        "_stage_publications_models_link": links_df,
         "_stage_publications_datasets_link": pub_datasets_df,
         "_stage_resolved_datasets": resolved_datasets_df,
     }
