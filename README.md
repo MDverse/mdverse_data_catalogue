@@ -84,6 +84,28 @@ Aggregated results are stored in the `data/` folder in `stats_*.tsv` files.
 
 The notebook `notebooks/scraper_stats.ipynb` provides more in-depth analysis and figures.
 
+### Visualise Pydantic schemas
+
+Generate a visual diagram of the Pydantic models schema to see how MDverse entities (datasets, simulations, files, and publications) link together:
+
+```sh
+uv run draw-pydantic-schema --out_path data/models/pydantic_schema.png
+```
+
+## Scrape MD publications
+
+To scrape molecular dynamics publications from the [Europe PMC](https://europepmc.org/) database, run the following command:
+
+```sh
+uv run scrape-europe-pmc --output-dir tmp --debug
+uv run scrape-europe-pmc --output-dir data
+```
+
+> [!NOTE]
+> The first command is for testing purposes and will scrape only 10 publications. The second command will scrape all available publications. The results will be saved in `data/europe_pmc/<date>/europe_pmc_publications.parquet`.
+
+See the [Europe PMC documentation](docs/europe_pmc.md) to extract the Materials and Methods from full texts.
+
 ## Analyze Gromacs mdp and gro files
 
 ### Download files
