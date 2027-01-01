@@ -95,6 +95,6 @@ draw-pydantic-schema = "mdverse.models.draw_pydantic_schema:main"
 # Database
 database-create = "mdverse.database.create_database:main"
 database-ingest = "mdverse.database.ingest_data:main"
-database-report = "mdverse.database.report:main"
+database-report = "mdverse.database.report_database:main"
 database-query = "mdverse.database.query:main"
 database-delete = "mdverse.database.delete_data:main"
