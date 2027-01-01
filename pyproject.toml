@@ -55,6 +55,7 @@ dependencies = [
     "dateparser>=1.4.0",
     "complexipy>=7.0.1",
     "remotezip>=0.12.6",
+    "duckdb>=2.0.1",
 ]
 
 [dependency-groups]
@@ -94,5 +95,6 @@ draw-pydantic-schema = "mdverse.models.draw_pydantic_schema:main"
 # Database
 database-create = "mdverse.database.create_database:main"
 database-ingest = "mdverse.database.ingest_data:main"
-database-report = "mdverse.database.report:main"
+database-report = "mdverse.database.report_database:main"
 database-query = "mdverse.database.query:main"
+database-delete = "mdverse.database.delete_data:main"
