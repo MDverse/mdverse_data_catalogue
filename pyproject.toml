@@ -55,7 +55,7 @@ dependencies = [
     "dateparser>=1.4.0",
     "complexipy>=7.0.1",
     "remotezip>=0.12.6",
-    "duckdb>=1.5.3",
+    "duckdb>=2.0.1",
 ]
 
 [dependency-groups]
