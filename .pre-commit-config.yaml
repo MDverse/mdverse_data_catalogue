@@ -2,41 +2,59 @@
 # Install pre-commit hooks with:
 # uv run prek install
 # Update hooks:
-# uv run prek auto-update
+# uv run prek update
+
+default_install_hook_types:
+  - pre-commit
+  - commit-msg
+
 exclude: "scripts/*|tmp/*"
+
 repos:
 
-  - repo: https://github.com/pre-commit/pre-commit-hooks
-    # Out-of-the-box hooks for pre-commit.
-    rev: v6.0.0
+  # Enforce conventional commit messages.
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.5.0
     hooks:
-      # Makes sure files end in a newline and only a newline.
+      - id: conventional-pre-commit
+        stages: [commit-msg]
+        args: [feat, fix, docs, style, refactor, test, chore, build, ci]
+
+  # Built-in Prek hooks
+  - repo: builtin
+    hooks:
+      # Detect private keys and credentials in the code.
+      - id: detect-private-key
+      # Make sure files end in a newline and only a newline.
       - id: end-of-file-fixer
-      # Replaces or checks mixed line ending.
+      # Replace or checks mixed line ending.
       - id: mixed-line-ending
-      # Trims trailing whitespace.
+      # Trim trailing whitespace.
       - id: trailing-whitespace
         args: [--markdown-linebreak-ext=md]
-      # Attempts to load all json files to verify syntax.
+      # Fix JSON syntax.
       - id: check-json
-      # Attempts to load all yaml files to verify syntax.
+      # Pretty format JSON files.
+      - id: pretty-format-json
+        args: ["--autofix"]
+      # Fix YAML syntax.
       - id: check-yaml
-      # Attempts to load all TOML files to verify syntax.
+      # Fix TOML syntax.
       - id: check-toml
-      # Prevent giant files from being committed.
+      # Prevent committing large files.
       - id: check-added-large-files
         # Set max file size to 500 KB.
         args: ["--maxkb=500"]
 
   - repo: https://github.com/asottile/pyupgrade
     # Automatically upgrade syntax for newer versions of the Python language.
-    rev: v3.21.2
+    rev: v3.22.0
     hooks:
       - id: pyupgrade
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
     # Linter and formatter for Python code.
-    rev: v0.15.11
+    rev: v0.17.6
     hooks:
       # Run the linter.
       # Automatically fix issues where possible.
@@ -47,28 +65,31 @@ repos:
       - id: ruff-format
         types: [python]
 
-  # YAML
+  # YAML linter
   - repo: https://github.com/adrienverge/yamllint
     rev: v1.38.0
     hooks:
       - id: yamllint
 
-  # Markdown
+  # Markdown linter
   - repo: https://github.com/igorshubovych/markdownlint-cli
-    rev: v0.48.0
+    rev: v0.50.1
     hooks:
       - id: markdownlint
         args: ['--fix', '--ignore', 'docs/database_schema.md']
 
   # Shell
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.11.0.1
+    rev: v0.11.0.1-1
     hooks:
       - id: shellcheck
 
+  # Security linter for Python code.
   - repo: https://github.com/PyCQA/bandit
-    # Security linter for Python code.
     rev: 1.9.4
     hooks:
       - id: bandit
         args: ["-c", ".bandit.yaml"]
+        # Run only on demand with:
+        # uv run prek run --hook-stage manual bandit --all-files
+        stages: [manual]

@@ -2,6 +2,7 @@
 
 import json
 import time
+import zipfile
 from enum import StrEnum
 from io import BytesIO
 
@@ -10,7 +11,7 @@ import dateparser
 import httpx
 import loguru
 import pycurl
-import unzip_http
+import remotezip
 from selenium import webdriver
 from selenium.common.exceptions import TimeoutException, WebDriverException
 from selenium.webdriver.chrome.options import Options
@@ -19,6 +20,12 @@ from selenium.webdriver.support import expected_conditions as ec
 from selenium.webdriver.support.ui import WebDriverWait
 
 from ..models.date import DATETIME_FORMAT
+
+# HTTP status codes for temporary errors: rate limiting and server errors.
+TEMPORARY_ERROR_STATUS_CODES = {429, 500, 502, 503, 504}
+
+# Bit 11 of the ZIP flags: the file name is encoded in UTF-8.
+ZIP_UTF8_FLAG = 0x800
 
 
 class HttpMethod(StrEnum):
@@ -97,6 +104,7 @@ def make_http_request_with_retries(
     timeout: int = 10,
     delay_before_request: float = 1.0,
     max_attempts: int = 3,
+    retry_status_codes: set[int] | None = None,
     logger: "loguru.Logger" = loguru.logger,
 ) -> httpx.Response | None:
     """Make HTTP request with retries on failure.
@@ -124,6 +132,10 @@ def make_http_request_with_retries(
         Timeout for the HTTP request in seconds.
     max_attempts : int
         Maximum number of attempts to make.
+    retry_status_codes : set[int] | None
+        HTTP error status codes that trigger a new attempt.
+        With other error status codes, give up immediately.
+        If None, retry on all HTTP error status codes.
     logger : "loguru.Logger"
         Logger for logging messages.
 
@@ -142,7 +154,7 @@ def make_http_request_with_retries(
     logger.info(f"Sending HTTP {method} request to:")
     logger.info(url)
     for attempt in range(1, max_attempts + 1):
-        try:
+        try:  # ruff: ignore[too-many-statements-in-try-clause] PLW0717
             # First attempt, wait delay_before_request seconds,
             # Second attempt, wait delay_before_request + 10 seconds,
             # Third attempt, wait delay_before_request + 20 seconds, etc.
@@ -185,6 +197,12 @@ def make_http_request_with_retries(
             logger.debug(exc.request.headers)
             logger.debug("Response headers:")
             logger.debug(exc.response.headers)
+            if (
+                retry_status_codes is not None
+                and exc.response.status_code not in retry_status_codes
+            ):
+                logger.error("This error is not temporary. Giving up!")
+                return None
         else:
             return response
         if attempt == max_attempts:
@@ -278,6 +296,176 @@ def get_last_modified_date_from_http_head_request(
     return last_modified
 
 
+class RemoteZipFetcher:
+    """Fetch parts of a remote ZIP file for remotezip, with httpx and retries.
+
+    By default, remotezip uses requests and does not retry on temporary errors
+    (e.g. 429 Too Many Requests). This class replaces its default fetcher.
+    """
+
+    def __init__(
+        self,
+        url: str,
+        client: httpx.Client,
+        *,
+        logger: "loguru.Logger" = loguru.logger,
+        **_kwargs: object,
+    ) -> None:
+        """Initialize the fetcher.
+
+        Parameters
+        ----------
+        url : str
+            The URL of the ZIP file.
+        client : httpx.Client
+            The HTTPX client to use for making requests.
+        logger : "loguru.Logger"
+            Logger for logging messages.
+        **_kwargs : object
+            Other options sent by remotezip (`support_suffix_range`), ignored.
+        """
+        self.url = url
+        self.client = client
+        self.logger = logger
+
+    def _request(
+        self, method: HttpMethod, headers: dict[str, str] | None = None
+    ) -> httpx.Response:
+        """Send an HTTP request and retry on temporary errors.
+
+        Parameters
+        ----------
+        method : HttpMethod
+            The HTTP method to use for the request.
+        headers : dict[str, str] | None
+            Dictionary of headers to include in the request.
+
+        Returns
+        -------
+        httpx.Response
+            The successful HTTP response.
+
+        Raises
+        ------
+        remotezip.RemoteIOError
+            If no successful response was obtained.
+        """
+        response = make_http_request_with_retries(
+            self.client,
+            self.url,
+            method=method,
+            headers={
+                **(headers or {}),
+                # Zenodo rejects (403) file downloads with the browser-like
+                # User-Agent of the default client.
+                "User-Agent": "mdverse",
+                # Ask for uncompressed responses, to get the real size of the ZIP file.
+                "Accept-Encoding": "identity",
+            },
+            timeout=30,
+            delay_before_request=0.2,
+            max_attempts=5,
+            retry_status_codes=TEMPORARY_ERROR_STATUS_CODES,
+            logger=self.logger,
+        )
+        if response is None:
+            msg = f"HTTP {method} request failed"
+            raise remotezip.RemoteIOError(msg)
+        return response
+
+    def _get_file_size(self) -> int:
+        """Get the size of the ZIP file.
+
+        Returns
+        -------
+        int
+            Size of the ZIP file in bytes.
+
+        Raises
+        ------
+        remotezip.RemoteIOError
+            If the server does not provide the size of the file.
+        """
+        response = self._request(HttpMethod.HEAD)
+        if "Content-Length" not in response.headers:
+            msg = "Cannot get ZIP file size: missing Content-Length header"
+            raise remotezip.RemoteIOError(msg)
+        return int(response.headers["Content-Length"])
+
+    def fetch(
+        self, data_range: tuple[int, int | None], *, stream: bool = False
+    ) -> remotezip.PartialBuffer:
+        """Fetch a part of the ZIP file.
+
+        Parameters
+        ----------
+        data_range : tuple[int, int | None]
+            First and last positions of the bytes to fetch.
+            (-n, None) stands for the last n bytes of the file.
+        stream : bool
+            Option sent by remotezip to read data sequentially.
+
+        Returns
+        -------
+        remotezip.PartialBuffer
+            The requested part of the ZIP file.
+
+        Raises
+        ------
+        remotezip.RangeNotSupported
+            If the server ignores the range and sends the whole file.
+        """
+        start, end = data_range
+        if start < 0:
+            # Some servers reject a request for the last n bytes of a file
+            # smaller than n bytes. Use absolute positions instead.
+            file_size = self._get_file_size()
+            start, end = max(file_size + start, 0), file_size - 1
+        range_header = remotezip.RemoteFetcher.build_range_header(start, end)
+        response = self._request(HttpMethod.GET, headers={"Range": range_header})
+        if "Content-Range" not in response.headers:
+            msg = "The server does not support range requests"
+            raise remotezip.RangeNotSupported(msg)
+        first, last = remotezip.RemoteFetcher.parse_range_header(
+            response.headers["Content-Range"]
+        )
+        return remotezip.PartialBuffer(
+            BytesIO(response.content), first, last - first + 1, stream
+        )
+
+
+def get_zip_member_name(zip_info: zipfile.ZipInfo) -> str:
+    """Get the name of a ZIP member, with the most likely encoding.
+
+    Names not flagged as UTF-8 are decoded as CP437 by zipfile,
+    but some tools write UTF-8 names without setting the flag.
+    Names in other encodings (e.g. GBK) cannot be identified reliably
+    and are left as decoded by zipfile.
+
+    Parameters
+    ----------
+    zip_info : zipfile.ZipInfo
+        ZIP member.
+
+    Returns
+    -------
+    str
+        Name of the ZIP member.
+    """
+    # Name flagged as UTF-8, or already corrected by zipfile
+    # with the Unicode copy stored in the archive.
+    if (
+        zip_info.flag_bits & ZIP_UTF8_FLAG
+        or zip_info.filename != zip_info.orig_filename
+    ):
+        return zip_info.filename
+    # Recover the original bytes and try UTF-8.
+    try:
+        return zip_info.orig_filename.encode("cp437").decode("utf-8")
+    except UnicodeDecodeError:
+        return zip_info.filename
+
+
 def get_zip_file_content_from_http_request(
     url: str, logger: "loguru.Logger" = loguru.logger
 ) -> list:
@@ -298,19 +486,25 @@ def get_zip_file_content_from_http_request(
     file_list = []
     logger.info("Retrieving zip file content of:")
     logger.info(url)
-    zip_file = unzip_http.RemoteZipFile(url)
-    try:
-        zip_file.namelist()
-    except Exception as e:  # noqa: BLE001
-        logger.error(f"Cannot retrieve ZIP file: {e}")
-        return file_list
-    for file_item in zip_file.infoiter():
+    with create_httpx_client() as client:
+        try:
+            with remotezip.RemoteZip(
+                url, session=client, fetcher=RemoteZipFetcher, logger=logger
+            ) as zip_file:
+                zip_items = zip_file.infolist()
+        except Exception as e:  # ruff: ignore[blind-except]
+            logger.error(f"Cannot retrieve ZIP file: {e}")
+            return file_list
+    for file_item in zip_items:
         # Only consider files, not directories.
         if not file_item.is_dir():
             file_list.append(
-                {"file_name": file_item.filename, "file_size": file_item.file_size}
+                {
+                    "file_name": get_zip_member_name(file_item),
+                    "file_size": file_item.file_size,
+                }
             )
-    logger.debug(f"Found {len(file_list)} files in the ZIP file.")
+    logger.debug(f"Found {len(file_list)} files in the ZIP file")
     return file_list
 
 
@@ -380,10 +574,10 @@ def send_http_request_with_retries_pycurl(
     # Handle SSL certificates.
     curl.setopt(curl.CAINFO, certifi.where())
     # Follow redirect.
-    curl.setopt(curl.FOLLOWLOCATION, True)  # noqa: FBT003
+    curl.setopt(curl.FOLLOWLOCATION, True)  # ruff: ignore[boolean-positional-value-in-call]
     # If data is provided, set the request to POST and add the data.
     if data is not None:
-        curl.setopt(curl.POST, True)  # noqa: FBT003
+        curl.setopt(curl.POST, True)  # ruff: ignore[boolean-positional-value-in-call]
         data_json = json.dumps(data)
         curl.setopt(curl.POSTFIELDS, data_json)
     # Capture the response body in a buffer.

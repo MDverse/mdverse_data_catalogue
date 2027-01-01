@@ -29,6 +29,7 @@ warnings.filterwarnings(
 def make_http_get_request_with_retries(
     url: str,
     params: dict | None = None,
+    headers: dict | None = None,
     timeout: int = 10,
     delay_before_request: int = 1,
     max_attempts: int = 3,
@@ -42,6 +43,8 @@ def make_http_get_request_with_retries(
         The URL to send the GET request to.
     params : dict | None
         Optional dictionary of query parameters to include in the request.
+    headers : dict | None
+        Optional dictionary of HTTP headers to include in the request.
     timeout : int
         Timeout for the HTTP request in seconds.
     max_attempts : int
@@ -61,16 +64,20 @@ def make_http_get_request_with_retries(
         indicating the request is accepted but not ready yet.
         This error is caught and retried.
     """
-    headers = {
+    default_headers = {
         "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-            "(KHTML, like Gecko) Chrome/111.0.0.0 Safari/537.36"
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36"
         ),
     }
+    if headers is not None:
+        default_headers.update(headers)
+    headers = default_headers
+
     logger.info("Making HTTP GET request to:")
     logger.info(url)
     for attempt in range(1, max_attempts + 1):
-        try:
+        try:  # ruff: ignore[too-many-statements-in-try-clause]
             # Fist attempt, wait delay_before_request seconds,
             # Second attempt, wait delay_before_request + 10 seconds,
             # Third attempt, wait delay_before_request + 20 seconds, etc.
@@ -190,24 +197,34 @@ def read_query_file(query_file_path: Path, logger: "loguru.Logger" = loguru.logg
     return file_types, keywords, exclusion_file_patterns, exclusion_path_patterns
 
 
-def remove_duplicates_in_list_of_dicts(input_list: list[dict]) -> list[dict]:
-    """Remove duplicates in a list while preserving the original order.
+def remove_duplicates_in_list_of_dicts(
+    input_list: list[dict], unique_keys: list[str]
+) -> list[dict]:
+    """Remove duplicates in a list of dictionaries.
+
+    Two dictionaries are duplicates if they share the same values for all
+    `unique_keys`. Other fields are ignored, because some of them
+    (like the number of views or downloads) can change between two requests.
+
+    The most recent (last) duplicate is kept, at the position of the first one.
 
     Parameters
     ----------
-    input_list : list
+    input_list : list[dict]
         List with possible duplicate entries.
+    unique_keys : list[str]
+        Dictionary keys that, together, uniquely identify an entry.
 
     Returns
     -------
-    list
+    list[dict]
         List without duplicates.
     """
-    output_list = []
+    unique_items = {}
     for dict_item in input_list:
-        if dict_item not in output_list:
-            output_list.append(dict_item)
-    return output_list
+        identifier = tuple(dict_item[key] for key in unique_keys)
+        unique_items[identifier] = dict_item
+    return list(unique_items.values())
 
 
 def strip_html(input_text: str) -> str:

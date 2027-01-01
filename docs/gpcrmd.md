@@ -22,7 +22,8 @@ No token is needed to GPCRmd API in read mode.
 
 ### Metadata of datasets and files
 
-Although GPCRmd provides a public API to discover molecular dynamics datasets, **some metadata fields and all file-level information are not exposed via the API**. For this reason, web scraping of the dataset page is required to retrieve complete dataset descriptions and file metadata.
+Although GPCRmd provides a public API to discover molecular dynamics datasets, **some metadata fields and all file-level information are not exposed via the API**.
+For this reason, web scraping of the dataset page is required to retrieve complete dataset descriptions and file metadata.
 
 ### Datasets
 
@@ -36,7 +37,7 @@ API entrypoint to search for all datasets at once:
 
 #### Dataset metadata retrieved via the API
 
-| Field                | Description                         |
+| Field                | Content                             |
 | -------------------- | ----------------------------------- |
 | `dyn_id`             | Unique dynamic (dataset) identifier |
 | `modelname`          | Name of the simulated system        |
@@ -56,6 +57,13 @@ API entrypoint to search for all datasets at once:
 | `description`        | Textual description of the simulation      |
 | `authors`            | Authors                                    |
 | `simulation_time`    | Total simulation length                    |
+
+Remark: Not all fields are always present. For instance in dataset [196](https://www.gpcrmd.org/dynadb/dynamics/id/196/), the `description` field is missing.
+
+The API also returns no protein name (`protname`), UniProt identifier or species for some datasets, for instance dataset [202](https://www.gpcrmd.org/api/search_dyn/info/202/).
+In this case, molecules are only extracted from the dataset web page (here, [for dataset 202](https://www.gpcrmd.org/dynadb/dynamics/id/202/)).
+
+The PDB ID (`pdb_namechain`) can include a chain name (`5L7I.Z`), which is removed. Placeholders that are not valid PDB IDs (`HOMO`, `ALPHA`, `AF3M`, `XXXX`, `NONE`) are ignored.
 
 ### Files
 
@@ -109,7 +117,7 @@ For example:
 | `forcefield_version` | ff19SB/lipid21                                    |
 | `creation_timestamp` | 2025-05-13                                        |
 | `dataset_url`        | <https://www.gpcrmd.org/dynadb/dynamics/id/2316/> |
-| `description`        | Simulation aims to observe structural features of FFA2 without an orthosteric agonist and G-protein, which will be compared to docking-based simulations of allosteric activators... |
+| `description`        | Simulation aims to observe structural features... |
 | `authors`            | Abdul-Akim Guseinov, University of Glasgow        |
 | `simulation_time`    | 3.0 µs                                            |
 
