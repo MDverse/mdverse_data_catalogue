@@ -12,16 +12,34 @@ from mdverse.core.logger import create_logger
 def create_database(
     db_path: Path, schema_path: Path, logger: "loguru.Logger" = loguru.logger
 ) -> None:
-    """Create the MDverse database using the provided SQL schema."""
-    logger.info(f"Read SQL schema: {schema_path}")
+    """Create the MDverse database using the provided SQL schema.
+
+    Parameters
+    ----------
+    db_path : Path
+        Path to the DuckDB database file.
+    schema_path : Path
+        Path to the SQL schema file.
+    logger : loguru.Logger, optional
+        Logger for logging messages.
+    """
+    logger.info(f"Read SQL schema from {schema_path}.")
     schema_sql = schema_path.read_text(encoding="utf-8")
     with duckdb.connect(str(db_path)) as conn:
         conn.execute(schema_sql)
-    logger.success(f"Created database in {db_path}.")
+    logger.success(f"Database created at {db_path}.")
 
 
 def list_tables(db_path: Path, logger: "loguru.Logger" = loguru.logger) -> None:
-    """List tables in the DuckDB database."""
+    """List tables in the DuckDB database.
+
+    Parameters
+    ----------
+    db_path : Path
+        Path to the DuckDB database file.
+    logger : loguru.Logger, optional
+        Logger for logging messages.
+    """
     conn = duckdb.connect(db_path)
     results = conn.execute("SHOW TABLES").fetchall()
     conn.close()
@@ -54,18 +72,32 @@ def list_tables(db_path: Path, logger: "loguru.Logger" = loguru.logger) -> None:
     help="Path to the vocabulary SQL file (optional).",
 )
 def main(db_path: Path, schema_path: Path, vocab_path: Path | None) -> None:
-    """Create database using the provided SQL schema."""
-    logpath = Path("logs/create_database.log")
-    logger = create_logger(logpath=logpath, level="INFO")
+    """Create database using the provided SQL schema.
+
+    Parameters
+    ----------
+    db_path : Path
+        Path to the DuckDB database file.
+    schema_path : Path
+        Path to the SQL schema file.
+    vocab_path : Path | None
+        Path to the SQL vocabulary file. If None, no vocabulary is inserted.
+    """
+    # Create logger.
+    logger = create_logger(logpath=Path("logs/create_database.log"), level="INFO")
+    # Log script name and docstring.
+    logger.info(__file__)
+    logger.info(__doc__)
+    # Create the database using the provided schema.
     create_database(db_path=db_path, schema_path=schema_path, logger=logger)
+    # Insert vocabulary from the provided SQL file if specified.
     if vocab_path is not None:
-        logger.info(f"Read vocabulary SQL: {vocab_path}")
+        logger.info(f"Read vocabulary SQL from {vocab_path}.")
         vocab_sql = vocab_path.read_text(encoding="utf-8")
         with duckdb.connect(str(db_path)) as conn:
             conn.execute(vocab_sql)
-        logger.success(f"Inserted vocabulary into database from {vocab_path}.")
+        logger.success(f"Vocabulary inserted into {db_path}.")
     list_tables(db_path=db_path, logger=logger)
-    logger.info(f"Log saved to {logpath}.")
 
 
 if __name__ == "__main__":
