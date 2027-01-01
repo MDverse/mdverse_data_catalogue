@@ -183,7 +183,7 @@ def main(db_path: Path, schema_outpath: Path | None) -> None:
     schema_outpath : Path | None
         Path to the output Markdown file. If None, the schema is not saved.
     """
-    create_logger("logs/report_db.log")
+    create_logger("logs/report_database.log")
     logger.info("MDverse Database Report")
     logger.info(f"Timestamp: {datetime.now():%Y-%m-%d %H:%M:%S}")
     logger.info(f"Path: {db_path}")

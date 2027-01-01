@@ -226,7 +226,7 @@ This populates the `files` and `file_types` tables.
 uv run database-report --db data/database.duckdb --schema-outpath docs/database_schema.md
 ```
 
-This will print a summary to the terminal and create a `report_db.log` file.
+This will print a summary to the terminal and create a `report_database.log` file.
 
 ### Ingesting a single source
 
